@@ -13,7 +13,7 @@ describe("호출어 — 평소", () => {
     expect(wakes(t)).toBe(true);
   });
 
-  it.each(["어리온", "오리원", "우리온", "오리오", "고리온", "오디온", "올리온?"])(
+  it.each(["어리온", "오리원", "우리온", "오리오", "고리온", "오디온", "올리온?", "운이 온", "운이온"])(
     "비슷한 3음절 %s → 호출 (Whisper 오인식 대응)",
     (t) => expect(wakes(t)).toBe(true),
   );
@@ -60,5 +60,13 @@ describe("진단용 가까움", () => {
     expect(wakeCloseness("오리온")).toEqual({ syllables: 3, distance: 0 });
     expect(wakeCloseness("리온")).toEqual({ syllables: 2, distance: 2 });
     expect(wakeCloseness("저 오리옹 봐")).toEqual({ syllables: 5, distance: 1 });
+  });
+});
+
+describe("받아적기 실제 사례", () => {
+  it("\"오늘\"은 호출이 아니다, 음악 중에도 \"운이 온\"은 가사로 본다", () => {
+    expect(detectWakeWord("오늘")).toEqual({ woke: false, command: "" });
+    expect(detectWakeWord("운이 온다")).toMatchObject({ woke: true, command: "다" });
+    expect(containsWakeWord("행운이 온다")).toBe(false);
   });
 });
