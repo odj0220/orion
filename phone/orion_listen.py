@@ -81,6 +81,8 @@ WAKE_MAX_FRAMES = 60     # 호출어: 1.8초보다 길게 말했으면 "오리�
 CMD_END_FRAMES = 23      # 명령: 0.7초 조용하면 말 끝 (문장 중간 쉼은 허용)
 MIN_SPEECH_FRAMES = 8    # 실제 소리가 0.24초보다 짧으면 잡음으로 보고 버림 (앞 여유분 제외)
 MAX_SPEECH_FRAMES = 400  # 12초에서 강제로 자름
+NOISE_DOWN = 0.1         # 배경 소음 추정: 더 조용해지면 빠르게 따라 내려가고
+NOISE_UP = 0.005         # 시끄러워지면 천천히 (약 6초) 따라 올라간다 — 잠깐 난 소리로 문턱이 뛰지 않게
 MIN_THRESHOLD = 90       # 절대 최소 문턱 (int16 RMS). 150이면 방 건너편에서 부른 "오리온"이 문턱을 못 넘었다 (조용한 방 배경 30~55)
 FOLLOWUP_SECONDS = 6     # 띠링 이후 명령을 기다리는 시간
 SOUND_DIR = os.path.expanduser("~/.orion_sounds")
@@ -442,8 +444,10 @@ def capture_utterance(mic, noise, end_frames, timeout=None, wake=False):
                 quiet_run += loud_run
                 loud_run = 0
                 quiet_run += 1
-                # 조용할 때만 소음 수준을 천천히 따라간다
-                noise[0] = noise[0] * 0.98 + level * 0.02
+                # 조용할 때만 배경 소음을 따라간다: 내려갈 땐 빠르게, 올라갈 땐 아주 천천히 (약 6초).
+                # 예전엔 양쪽 다 2%씩이라 말끝 여운·작은 "아"·띠링 꼬리가 배경으로 섞여 문턱이 두 배(204)까지 올라
+                # 평소 목소리로 부른 "오리온"을 놓쳤다 (2026-12-05)
+                noise[0] += (level - noise[0]) * (NOISE_DOWN if level < noise[0] else NOISE_UP)
         else:
             speech.append(frame)
             silent_run = silent_run + 1 if level < threshold else 0

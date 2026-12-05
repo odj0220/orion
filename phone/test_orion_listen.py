@@ -81,6 +81,26 @@ class WakeCaptureTest(unittest.TestCase):
         o.AMBIENT_DELAY.clear()
         return True
 
+    def test_soft_sounds_do_not_raise_threshold(self):
+        """작은 소리("아", 여운 등)가 이어진 뒤에도 문턱이 뛰지 않아 평소 목소리 호출을 잡는다"""
+        o.log = lambda m: None
+        noise = [35.0]
+        self.reset()
+        spec = [(35, 1)] + [(110, 0.4), (35, 0.6)] * 4 + [(35, 1), (150, 0.6), (35, 1.2)]
+        pcm = o.capture_utterance(FakeMic(spec), noise, o.WAKE_END_FRAMES, wake=True)
+        self.assertIsNotNone(pcm)
+        self.assertLess(noise[0], 55)
+
+    def test_steady_background_raises_threshold(self):
+        """선풍기처럼 계속되는 소리는 몇 초 지나면 배경으로 따라간다"""
+        noise = [35.0]
+        self.reset()
+        try:
+            o.capture_utterance(FakeMic([(80, 15)]), noise, o.WAKE_END_FRAMES, wake=True)
+        except EOFError:
+            pass
+        self.assertGreater(noise[0], 65)
+
     def test_click_in_gap_does_not_reset(self):
         """앞 공백 중간에 짧은 딸깍 소리(0.06초)가 있어도 공백으로 본다"""
         pcm = capture([(SILENCE, 0.5), (LOUD, 0.06), (SILENCE, 0.4), (VOICE, 0.6), (SILENCE, 1.2)])
