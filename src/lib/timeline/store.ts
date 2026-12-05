@@ -92,6 +92,18 @@ export function visitsBetween(from: number, to: number, limit = 200): StoredVisi
   return (getDb().prepare("SELECT * FROM timeline_visits WHERE start >= ? AND start < ? ORDER BY start LIMIT ?").all(from, to, limit) as unknown as Row[]).map(toVisit);
 }
 
+/** 장소 이름·분류·주소에 낱말이 들어간 기록 (최근 것부터) */
+export function visitsMatching(words: string[], from = 0, to = Number.MAX_SAFE_INTEGER, limit = 30): StoredVisit[] {
+  if (!words.length) return [];
+  const cond = words.map(() => "(name LIKE ? OR category LIKE ? OR address LIKE ?)").join(" OR ");
+  const args = words.flatMap((w) => [`%${w}%`, `%${w}%`, `%${w}%`]);
+  return (
+    getDb()
+      .prepare(`SELECT * FROM timeline_visits WHERE (${cond}) AND start >= ? AND start < ? ORDER BY start DESC LIMIT ?`)
+      .all(...args, from, to, limit) as unknown as Row[]
+  ).map(toVisit);
+}
+
 export function allEmbeddedVisits(): StoredVisit[] {
   return (getDb().prepare("SELECT * FROM timeline_visits WHERE embedding IS NOT NULL").all() as unknown as Row[]).map(toVisit);
 }

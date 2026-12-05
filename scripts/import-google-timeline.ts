@@ -20,13 +20,20 @@ const first = visits[0] ? new Date(visits[0].start).toLocaleDateString("ko-KR") 
 const last = visits.length ? new Date(visits[visits.length - 1].start).toLocaleDateString("ko-KR") : "-";
 console.log(`머문 곳 ${visits.length}건 (${first} ~ ${last})`);
 
-let shown = 0;
-await importGoogleVisits(visits, (done, total) => {
-  const pct = Math.floor((done / total) * 100);
-  if (pct >= shown + 10 || done === total) {
-    shown = pct;
-    console.log(`  장소 이름 붙이는 중 ${pct}% (${done}/${total})`);
-  }
+async function main() {
+  let shown = 0;
+  await importGoogleVisits(visits, (done, total) => {
+    const pct = Math.floor((done / total) * 100);
+    if (pct >= shown + 10 || done === total) {
+      shown = pct;
+      console.log(`  장소 이름 붙이는 중 ${pct}% (장소 ${done}/${total}곳)`);
+    }
+  });
+  console.log("임베딩 만드는 중...");
+  console.log(`완료: 임베딩 ${await embedPending()}건`);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
 });
-console.log(`임베딩 만드는 중...`);
-console.log(`완료: 임베딩 ${await embedPending()}건`);

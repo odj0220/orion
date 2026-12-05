@@ -34,3 +34,17 @@ describe("위치 기록 질문인지", () => {
     expect(isTimelineQuestion(t)).toBe(false);
   });
 });
+
+import { placeWords } from "./intent";
+
+describe("질문 속 장소 낱말", () => {
+  it.each([
+    ["병원 언제 갔었지?", ["병원"]],
+    ["지난달 스타벅스 몇 번 갔어?", ["스타벅스"]],
+    ["작년 여름에 바다 어디 갔었지", ["바다"]],
+    ["3월에 카페에서 뭐 했지 어디 갔었어", ["카페"]],
+    ["어제 어디 있었어?", []],
+  ])("%s → %j", (t, words) => {
+    expect(placeWords(t).filter((w) => w.length >= 2)).toEqual(words.filter((w) => w.length >= 2));
+  });
+});

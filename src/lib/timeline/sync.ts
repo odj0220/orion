@@ -3,7 +3,8 @@ import "server-only";
 import { embed } from "./embed";
 import { distanceM } from "./geo";
 import type { GoogleVisit } from "./google";
-import { lookupPlace } from "./kakao";
+import { lookupPlace, type PlaceInfo } from "./kakao";
+import { groupSpots } from "./spots";
 import { detectStays, MIN_STAY_MS, type LocationPoint, STAY_RADIUS_M } from "./staypoints";
 import { getVisit, labeledSpots, latestVisit, setEmbedding, upsertVisit, visitsNeedingEmbedding, type StoredVisit } from "./store";
 import { visitText } from "./text";
@@ -58,22 +59,42 @@ async function pushToCloud(visits: StoredVisit[]) {
   }
 }
 
-async function saveVisit(v: Omit<StoredVisit, "name" | "address" | "category" | "embeddedText" | "embedding">): Promise<StoredVisit> {
-  const known = getVisit(v.id);
-  const sameSpot = known && distanceM(known, v) < 30 && (known.name || known.address);
-  const isLabeled = v.semanticType && /HOME|WORK/.test(v.semanticType);
-  const place = sameSpot
-    ? { name: known.name, address: known.address, category: known.category }
-    : isLabeled
-      ? { name: null, address: null, category: null }
-      : await lookupPlace(v.lat, v.lon).catch((err) => {
-          console.error("[timeline] kakao", err);
-          return { name: null, address: null, category: null };
-        });
-  const full = { ...v, ...place, embeddedText: "" };
-  full.embeddedText = visitText(full);
-  upsertVisit(full);
-  return { ...full, embedding: null };
+type NewVisit = Omit<StoredVisit, "name" | "address" | "category" | "embeddedText" | "embedding"> & { placeId?: string | null };
+
+const NO_PLACE: PlaceInfo = { name: null, address: null, category: null };
+
+/** 같은 장소끼리 묶어서 장소 이름을 묶음마다 한 번만 찾고 저장한다 */
+async function saveVisits(visits: NewVisit[], onProgress?: (done: number, total: number) => void): Promise<StoredVisit[]> {
+  const spots = groupSpots(visits);
+  const saved: StoredVisit[] = [];
+  for (const [i, spot] of spots.entries()) {
+    const members = spot.members.map((m) => visits[m]);
+    // 이미 이름을 찾아둔 장소면 다시 묻지 않는다
+    const known = members.map((v) => getVisit(v.id)).find((k) => k?.name && distanceM(k, spot) < 50);
+    // 같은 장소인데 일부만 집·회사로 표시돼 있으면 (구글은 들쭉날쭉하다) 나머지도 같은 표시로
+    const marks = members.map((v) => v.semanticType).filter((t): t is string => Boolean(t && /HOME|WORK/.test(t)));
+    if (marks.length >= 3 || marks.length / members.length >= 0.3) {
+      const home = marks.filter((t) => /HOME/.test(t)).length >= marks.length / 2;
+      for (const v of members) v.semanticType = home ? "HOME" : "WORK";
+    }
+    const labeled = members.every((v) => v.semanticType && /HOME|WORK/.test(v.semanticType));
+    const place: PlaceInfo = known
+      ? { name: known.name, address: known.address, category: known.category }
+      : labeled
+        ? NO_PLACE
+        : await lookupPlace(spot.lat, spot.lon).catch((err) => {
+            console.error("[timeline] kakao", err instanceof Error ? err.message : err);
+            return NO_PLACE;
+          });
+    for (const v of members) {
+      const full = { id: v.id, start: v.start, end: v.end, lat: v.lat, lon: v.lon, semanticType: v.semanticType, source: v.source, ...place, embeddedText: "" };
+      full.embeddedText = visitText(full);
+      upsertVisit(full);
+      saved.push({ ...full, embedding: null });
+    }
+    onProgress?.(i + 1, spots.length);
+  }
+  return saved;
 }
 
 export async function embedPending(): Promise<number> {
@@ -93,21 +114,19 @@ export async function syncOwnTracks(): Promise<number> {
   const latest = latestVisit("owntracks");
   const points = await fetchLocations(latest ? latest.start - 1 : 0);
   const stays = detectStays(points).filter((s) => s.end - s.start >= MIN_STAY_MS);
-  const saved: StoredVisit[] = [];
-  for (const s of stays) {
-    saved.push(await saveVisit({ id: s.id, start: s.start, end: s.end, lat: s.lat, lon: s.lon, semanticType: semanticNear(s.lat, s.lon), source: "owntracks" }));
-  }
+  const saved = await saveVisits(
+    stays.map((s) => ({ id: s.id, start: s.start, end: s.end, lat: s.lat, lon: s.lon, semanticType: semanticNear(s.lat, s.lon), source: "owntracks" })),
+  );
   if (saved.length) await pushToCloud(saved);
   return saved.length;
 }
 
-/** 구글 타임라인 내보내기 파일의 머문 곳을 넣는다 (scripts/import-google-timeline.ts) */
+/** 구글 타임라인 내보내기 파일의 머문 곳을 넣는다 (scripts/import-google-timeline.ts). onProgress는 장소 묶음 단위 */
 export async function importGoogleVisits(visits: GoogleVisit[], onProgress?: (done: number, total: number) => void): Promise<number> {
-  const saved: StoredVisit[] = [];
-  for (const [i, v] of visits.entries()) {
-    saved.push(await saveVisit({ id: v.id, start: v.start, end: v.end, lat: v.lat, lon: v.lon, semanticType: v.semanticType, source: "google" }));
-    onProgress?.(i + 1, visits.length);
-  }
+  const saved = await saveVisits(
+    visits.map((v) => ({ id: v.id, start: v.start, end: v.end, lat: v.lat, lon: v.lon, semanticType: v.semanticType, placeId: v.placeId, source: "google" })),
+    onProgress,
+  );
   if (config()) await pushToCloud(saved);
   return saved.length;
 }
