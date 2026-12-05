@@ -48,3 +48,11 @@ describe("질문 속 장소 낱말", () => {
     expect(placeWords(t).filter((w) => w.length >= 2)).toEqual(words.filter((w) => w.length >= 2));
   });
 });
+
+describe("장소 낱말: 요청하는 말과 \"여행\"은 빼기", () => {
+  it("일본 여행 언제 갔었는지 확인해 줘", async () => {
+    const { placeWords } = await import("./intent");
+    expect(placeWords("일본 여행 언제 갔었는지 확인해 줘")).toEqual(["일본"]);
+    expect(placeWords("병원 언제 갔는지 알려줘")).toEqual(["병원"]);
+  });
+});

@@ -27,14 +27,16 @@ const PROMPT = `너는 개인 비서 Orion이야. 아래 [위치 기록]은 사�
 - 날짜는 "11월 23일 월요일", 시간은 "오후 3시"처럼 말해.`;
 
 /** 질문에서 장소를 가리킬 만한 낱말 ("병원", "카페", "스타벅스") — 기간·의문 표현과 조사는 뺀다 */
-const STOP = /^(?:언제|어디|어디어디|몇|번|갔|갔었|갔어|갔었지|갔었어|갔지|다녀|왔|들렀|놀러|방문|있었|오늘|어제|그저께|이번|지난|저번|주|주말|달|지난달|저번달|이번달|지난주|저번주|이번주|지난해|올해|작년|재작년|봄|여름|가을|겨울|최근|요즘|내가|나|우리|좀|혹시|마지막|마지막으로|처음|가장|제일|자주|많이)$/;
+const STOP = /^(?:언제|어디|어디어디|몇|번|갔|갔었|갔어|갔었지|갔었어|갔지|다녀|왔|들렀|놀러|방문|있었|오늘|어제|그저께|이번|지난|저번|주|주말|달|지난달|저번달|이번달|지난주|저번주|이번주|지난해|올해|작년|재작년|봄|여름|가을|겨울|최근|요즘|내가|나|우리|좀|혹시|마지막|마지막으로|처음|가장|제일|자주|많이|여행|여행은|여행을|놀러간|기록|기록을)$/;
+// 요청하는 말 ("확인해 줘", "알려줘", "찾아봐") — 장소 이름이 아니다
+const REQUEST_WORD = /^(?:확인|알려|찾아|말해|보여|얘기|궁금)/;
 
 export function placeWords(text: string): string[] {
   return text
     .replace(/[?!.,~]/g, " ")
     .split(/\s+/)
     .map((w) => w.replace(/(?:에서|에|은|는|이|가|을|를|도|랑|이랑|하고|으로|로|까지|부터)$/, ""))
-    .filter((w) => /^[가-힣A-Za-z0-9]{2,}$/.test(w) && !STOP.test(w) && !/\d+월$/.test(w) && !/(?:갔|왔|다녀|들렀|있었|했)/.test(w));
+    .filter((w) => /^[가-힣A-Za-z0-9]{2,}$/.test(w) && !STOP.test(w) && !REQUEST_WORD.test(w) && !/\d+월$/.test(w) && !/(?:갔|왔|다녀|들렀|있었|했)/.test(w));
 }
 
 export function isTimelineQuestion(text: string): boolean {
@@ -46,7 +48,9 @@ type Retrieved = { visits: StoredVisit[]; label: string | null; word: string | n
 async function retrieve(text: string, now: Date): Promise<Retrieved> {
   const range = parseRange(text, now);
   // 장소 이름·종류로 물으면 ("병원 언제 갔지?") 이름·분류에서 바로 찾는다
-  const words = placeWords(text);
+  // 나라를 물으면 ("일본 여행 언제 갔지?") 그 나라 기록만 — 다른 낱말이 섞이면 엉뚱한 기록까지 걸린다
+  const country = placeWords(text).find((w) => /^(?:일본|해외)$/.test(w));
+  const words = country ? [country] : placeWords(text);
   const matched = visitsMatching(words, range?.from, range?.to, 500);
   if (matched.length) {
     const word = words.find((w) => matched.some((v) => [v.name, v.category, v.address].some((f) => f?.includes(w)))) ?? words[0];
