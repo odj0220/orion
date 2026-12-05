@@ -81,7 +81,7 @@ WAKE_MAX_FRAMES = 60     # 호출어: 1.8초보다 길게 말했으면 "오리�
 CMD_END_FRAMES = 23      # 명령: 0.7초 조용하면 말 끝 (문장 중간 쉼은 허용)
 MIN_SPEECH_FRAMES = 8    # 실제 소리가 0.24초보다 짧으면 잡음으로 보고 버림 (앞 여유분 제외)
 MAX_SPEECH_FRAMES = 400  # 12초에서 강제로 자름
-MIN_THRESHOLD = 150      # 절대 최소 문턱 (int16 RMS)
+MIN_THRESHOLD = 90       # 절대 최소 문턱 (int16 RMS). 150이면 방 건너편에서 부른 "오리온"이 문턱을 못 넘었다 (조용한 방 배경 30~55)
 FOLLOWUP_SECONDS = 6     # 띠링 이후 명령을 기다리는 시간
 SOUND_DIR = os.path.expanduser("~/.orion_sounds")
 
@@ -452,6 +452,9 @@ def capture_utterance(mic, noise, end_frames, timeout=None, wake=False):
                     speech, preroll, loud_run = [], collections.deque(maxlen=PREROLL_FRAMES), 0
                     quiet_run = silent_run
                     continue
+                if wake:
+                    peak = max(rms(f) for f in speech)
+                    log(f"·  호출 후보 보냄 (최대 소리 {peak:.0f}, 문턱 {threshold:.0f})")
                 return b"".join(speech[: len(speech) - silent_run + 5])
 
 

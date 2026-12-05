@@ -69,6 +69,18 @@ class WakeCaptureTest(unittest.TestCase):
         """앞 공백이 0.7초보다 짧음 → 보내지 않는다"""
         self.assertIsNone(capture([(SILENCE, 2), (VOICE, 2), (SILENCE, 0.4), (VOICE, 0.6), (SILENCE, 0.3)]))
 
+    def test_distant_quiet_call(self):
+        """방 건너편에서 부른 작은 "오리온"(배경 35, 목소리 130)도 잡는다"""
+        o.log = lambda m: None
+        pcm = o.capture_utterance(FakeMic([(35, 2), (130, 0.6), (35, 1.2)]), [35.0], o.WAKE_END_FRAMES, wake=True) if self.reset() else None
+        self.assertIsNotNone(pcm)
+
+    def reset(self):
+        o.QUIET["frames"] = 0
+        o.AMBIENT.clear()
+        o.AMBIENT_DELAY.clear()
+        return True
+
     def test_click_in_gap_does_not_reset(self):
         """앞 공백 중간에 짧은 딸깍 소리(0.06초)가 있어도 공백으로 본다"""
         pcm = capture([(SILENCE, 0.5), (LOUD, 0.06), (SILENCE, 0.4), (VOICE, 0.6), (SILENCE, 1.2)])
