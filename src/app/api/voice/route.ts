@@ -32,7 +32,7 @@ const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const MAX_COMMAND_CHARS = 40;
 
 /**
- * 임시 진단 (소유자 동의, 2026-12-05): 띠링이 울린 순간의 한 마디만 기록해 잘못 깨는 발음을 찾는다.
+ * 임시 진단 (소유자 동의, 2026-12-05): 띠링이 울린 한 마디와 무시한 짧은 호출 후보를 기록해 잘못 깨거나 놓치는 발음을 찾는다.
  * 이 시각이 지나면 자동으로 기록을 멈춘다. 확인 후 파일을 지우고 이 코드도 뺀다.
  */
 const WAKE_DEBUG_UNTIL = Date.parse("2026-12-06T23:59:59+09:00");
@@ -41,12 +41,12 @@ const WAKE_DEBUG_FILE = join(homedir(), "Library/Logs/orion/wake-debug.log");
 function logWake(transcript: string, music: boolean, woke: boolean) {
   if (Date.now() > WAKE_DEBUG_UNTIL) return;
   const at = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" });
-  // 깨어난 말만 그대로 남긴다. 무시한 말은 내용 없이 "오리온"과 얼마나 가까웠는지만 (호출을 놓친 원인 찾기)
+  // 깨어난 말, 그리고 놓친 호출을 찾으려고 무시한 짧은 말(6음절 이하)도 받아적은 그대로 남긴다 (소유자 요청, 2026-12-05)
   let line = JSON.stringify(transcript);
   if (!woke) {
     const { syllables, distance } = wakeCloseness(transcript);
     if (syllables > 6) return;
-    line = `무시 (${syllables}음절, "오리온"과 자모 ${distance}개 차이)`;
+    line = `무시 ${line} (${syllables}음절, "오리온"과 자모 ${distance}개 차이)`;
   }
   try {
     appendFileSync(WAKE_DEBUG_FILE, `${at}${music ? " [음악]" : ""} ${line}\n`);

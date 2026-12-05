@@ -44,12 +44,10 @@ const ORION_JAMO = jamo("오리온");
  */
 export function soundsLikeWakeWord(transcript: string): boolean {
   const hangul = transcript.replace(/[^가-힣]/g, "");
+  // 3음절에 자모 1개 차이까지만 (2개까지 허용했더니 일상 대화에서 잘못 깨어났다).
+  // 놓친 호출이 실제로 어떻게 받아적히는지 진단 기록으로 모은 뒤 필요한 것만 더한다 (소유자, 2026-12-05)
   if (hangul.length !== 3) return false;
-  const d = editDistance(jamo(hangul), ORION_JAMO);
-  if (d <= 1) return true;
-  // 2개 차이는 가운데가 "리"처럼 ㄹ로 시작할 때만 (우리원·어리언 …). 예전엔 2개를 다 허용했다가 일상 대화에서 잘못 깼지만,
-  // 지금은 폰이 앞뒤 0.7초 끊긴 짧은 말만 보내므로 조금 넓혀도 된다 (또렷이 불러도 2개 차이로 받아적혀 놓쳤음, 2026-12-05)
-  return d === 2 && Math.floor((hangul.charCodeAt(1) - 0xac00) / 588) === 5;
+  return editDistance(jamo(hangul), ORION_JAMO) <= 1;
 }
 
 export function detectWakeWord(transcript: string): WakeResult {
