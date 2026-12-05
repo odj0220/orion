@@ -7,7 +7,7 @@
 ## 핵심 원칙
 
 - **API 토큰을 쓰지 않는다.** Claude/OpenAI 등 유료 API 키 기반 설계는 제안하지 않는다. LLM은 Ollama(로컬)로만 호출한다. 클라우드 서버도 쓰지 않는다.
-- 예외: **스마트홈(삼성 SmartThings)** 은 기기 조작이 삼성 클라우드를 거칠 수밖에 없으므로 SmartThings API 호출만 허용한다 (소유자 결정, 2026-12-04). 날씨도 예외로 **Open-Meteo**(무료, 키 없음, 좌표만 전송)를 허용한다. 검색도 예외로 **Gemini API(구글 검색 그라운딩)** 를 허용한다 — 최신 정보가 필요하거나 로컬 모델이 모를 때만, 질문과 최근 대화 몇 마디만 보낸다 (소유자 결정, 2026-12-04). 평소 대화는 여전히 Ollama. LLM·음성 처리는 여전히 로컬.
+- 예외: **스마트홈(삼성 SmartThings)** 은 기기 조작이 삼성 클라우드를 거칠 수밖에 없으므로 SmartThings API 호출만 허용한다 (소유자 결정, 2026-12-04). 날씨도 예외로 **Open-Meteo**(무료, 키 없음, 좌표만 전송)를 허용한다. 검색도 예외로 **Gemini API(구글 검색 그라운딩)** 를 허용한다 — 최신 정보가 필요하거나 로컬 모델이 모를 때만, 질문과 최근 대화 몇 마디만 보낸다 (소유자 결정, 2026-12-04). 위치 타임라인도 예외로 **GCP(Cloud Run + Firestore, 서울 리전)** 에 원본을 쌓는다 — 다른 곳에서도 쓰려고 (소유자 결정, 2026-12-05). 장소 이름은 **카카오 로컬 API**(좌표만 전송). 평소 대화는 여전히 Ollama. LLM·음성 처리는 여전히 로컬.
 - 한국어 응답 품질이 중요하다 (모델 선택 시 Qwen, EXAONE 계열 등 고려).
 
 ## 구성
@@ -45,6 +45,7 @@
 - `src/lib/stt/`, `src/lib/voice/` — Whisper 호출, 문장 분리/정리, 호출어 판별
 - `scripts/` — 자동 시작 설치, whisper/TTS 서버
 - `phone/` — 폰(Termux) 음성 단말 스크립트
+- `cloud/timeline/` — 위치 타임라인 API (Cloud Run). 개인 폰 OwnTracks → `POST /owntracks`, 맥은 `/api/locations`·`/api/visits`를 토큰으로 사용. 배포: `gcloud run deploy timeline --source cloud/timeline --project=$GCP_TIMELINE_PROJECT --region=asia-northeast3`. 위치 데이터는 저장소에 절대 넣지 않는다.
 
 ## 운영 (자동 시작)
 
