@@ -45,3 +45,11 @@ next-env.d.ts
 !/data/.gitkeep
 
 !.env.example
+
+# python
+__pycache__/
+*.pyc
+
+# 개인 메모 (집 위치·가족·기기 주소 등)
+CLAUDE.local.md
+phone/orion.env

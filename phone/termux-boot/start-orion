@@ -1,0 +1,21 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# Termux:Boot — 폰이 켜지면 Orion 음성 단말을 자동 실행한다.
+# 설치: ~/.termux/boot/start-orion 에 복사 (chmod +x), orion_listen.py 는 ~/orion/ 에 둔다.
+# 수동 재시작: sh ~/.termux/boot/start-orion
+
+termux-wake-lock
+pgrep -x sshd >/dev/null || sshd
+pulseaudio --check 2>/dev/null || pulseaudio --start --load="module-sles-source" --exit-idle-time=-1
+# 음악 제어용: 폰이 자기 자신에게 무선 ADB로 붙는다 (재부팅 후엔 맥에서 scripts/phone-adb-wifi.sh 필요)
+adb connect 127.0.0.1:5555 >/dev/null 2>&1
+
+# 이미 돌고 있으면 정리 (중복 실행 방지)
+pkill -f "orion-listen-loop" 2>/dev/null
+pkill -f "python -u orion_listen.py" 2>/dev/null
+
+cd ~/orion || exit 1
+# 로그가 끝없이 커지지 않게 최근 1000줄만 남긴다
+[ -f listen.log ] && tail -n 1000 listen.log > listen.log.tmp && mv listen.log.tmp listen.log
+
+# 듣기 프로그램이 죽으면 5초 뒤 다시 살린다
+nohup sh -c 'while true; do python -u orion_listen.py >> listen.log 2>&1; echo "$(date +%T) ↻ 재시작" >> listen.log; sleep 5; done' orion-listen-loop >/dev/null 2>&1 &
