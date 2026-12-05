@@ -114,6 +114,16 @@ scripts/install-autostart.sh        # 상시 실행 (코드나 .env.local을 바
 
 집 위치, 기기 주소처럼 집마다 다른 값은 코드에 넣지 않고 `.env.local`(맥)과 `~/orion/orion.env`(폰)에 둔다.
 
+## 테스트
+
+```bash
+npm test            # 전체
+npm run test:web    # 맥 쪽 (Vitest): 호출어, 음악 명령, 문장 분리, 시계, 알림 시간, 날씨(네트워크 대신 가짜 응답), 요청 판별
+npm run test:phone  # 폰 쪽 (Python unittest): 가짜 마이크 소리로 호출어 잘라내기(앞뒤 공백, 크게 부르기), 음량, WAV
+```
+
+테스트는 Ollama, Whisper, 폰, 인터넷 없이 돈다.
+
 ## 운영
 
 - 로그: `~/Library/Logs/orion/` (web, whisper, tts)

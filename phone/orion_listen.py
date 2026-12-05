@@ -79,7 +79,7 @@ BURST_MAX_FRAMES = 50    # 1.5초 이하 (더 길면 그냥 큰 소리로 떠드
 BURST_END_FRAMES = 8     # 0.24초 동안 주변 수준으로 돌아오면 끝
 WAKE_MAX_FRAMES = 60     # 호출어: 1.8초보다 길게 말했으면 "오리온" 한 마디가 아니므로 맥에 보내지도 않는다
 CMD_END_FRAMES = 23      # 명령: 0.7초 조용하면 말 끝 (문장 중간 쉼은 허용)
-MIN_SPEECH_FRAMES = 12   # 0.36초보다 짧으면 잡음으로 보고 버림
+MIN_SPEECH_FRAMES = 8    # 실제 소리가 0.24초보다 짧으면 잡음으로 보고 버림 (앞 여유분 제외)
 MAX_SPEECH_FRAMES = 400  # 12초에서 강제로 자름
 MIN_THRESHOLD = 150      # 절대 최소 문턱 (int16 RMS)
 FOLLOWUP_SECONDS = 6     # 띠링 이후 명령을 기다리는 시간
@@ -369,6 +369,7 @@ def capture_utterance(mic, noise, end_frames, timeout=None, wake=False):
     silent_run = 0
     quiet_run = QUIET["frames"]
     quiet_before = 0
+    lead = 0
     burst, burst_pre, burst_run, burst_quiet, burst_ref = None, collections.deque(maxlen=5), 0, 0, 0.0
     started = time.time()
 
@@ -412,6 +413,7 @@ def capture_utterance(mic, noise, end_frames, timeout=None, wake=False):
                 loud_run += 1
                 if loud_run >= START_FRAMES:
                     speech = list(preroll)
+                    lead = len(speech) - loud_run  # 앞 여유분(말 시작 전 소리)은 말 길이에 넣지 않는다
                     silent_run = 0
                     quiet_before = quiet_run
                     if DEBUG:
@@ -427,7 +429,7 @@ def capture_utterance(mic, noise, end_frames, timeout=None, wake=False):
             speech.append(frame)
             silent_run = silent_run + 1 if level < threshold else 0
             if silent_run >= end_frames or len(speech) >= MAX_SPEECH_FRAMES:
-                voiced = len(speech) - silent_run
+                voiced = len(speech) - silent_run - lead
                 if voiced < MIN_SPEECH_FRAMES:
                     if DEBUG:
                         log(f"너무 짧아서 버림 ({voiced * FRAME_MS}ms)")

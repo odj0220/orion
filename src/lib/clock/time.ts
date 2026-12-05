@@ -21,6 +21,12 @@ function spokenDate(d: Date): string {
   return `${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEKDAYS[d.getDay()]}요일`;
 }
 
+/** 받침에 따라 "이에요/예요" ("3시예요", "7분이에요") */
+function ieyo(word: string): string {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  return code >= 0 && code <= 11171 && code % 28 ? "이에요" : "예요";
+}
+
 export function handleClockIntent(text: string, now = new Date()): string | null {
   if (NOT_CLOCK.test(text)) return null;
   const askTime = TIME_Q.test(text);
@@ -28,9 +34,10 @@ export function handleClockIntent(text: string, now = new Date()): string | null
   if (!askTime && !askDate) return null;
 
   const target = /내일/.test(text) ? new Date(now.getTime() + 86_400_000) : /모레/.test(text) ? new Date(now.getTime() + 2 * 86_400_000) : now;
-  const day = target === now ? "오늘" : /내일/.test(text) ? "내일" : "모레";
-  if (askTime && askDate) return `지금은 ${spokenDate(now)}, ${spokenTime(now)}이에요.`;
-  if (askTime) return `지금은 ${spokenTime(now)}이에요.`;
-  if (/요일/.test(text) && !/며칠|날짜/.test(text)) return `${day}은 ${WEEKDAYS[target.getDay()]}요일이에요.`;
-  return `${day}은 ${spokenDate(target)}이에요.`;
+  const day = target === now ? "오늘은" : /내일/.test(text) ? "내일은" : "모레는";
+  const time = spokenTime(now);
+  if (askTime && askDate) return `지금은 ${spokenDate(now)}, ${time}${ieyo(time)}.`;
+  if (askTime) return `지금은 ${time}${ieyo(time)}.`;
+  if (/요일/.test(text) && !/며칠|날짜/.test(text)) return `${day} ${WEEKDAYS[target.getDay()]}요일이에요.`;
+  return `${day} ${spokenDate(target)}이에요.`;
 }

@@ -6,7 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "vitest run && npm run test:phone",
+    "test:web": "vitest run",
+    "test:phone": "python3 -m unittest discover -s phone"
   },
   "dependencies": {
     "next": "16.5.0",
@@ -22,6 +25,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^5.1.2"
   }
 }
