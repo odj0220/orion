@@ -323,12 +323,15 @@ class Mic:
                 self.frames.put_nowait(data)
 
     def clear(self):
-        """쌓인 소리를 버린다 (띠링 소리나 이미 처리한 말이 다시 읽히지 않게)"""
+        """쌓인 소리를 버린다 (띠링 소리나 이미 처리한 말이 다시 읽히지 않게). 버린 소리 중 가장 큰 크기를 돌려준다."""
+        peak = 0.0
         while True:
             try:
-                self.frames.get_nowait()
+                data = self.frames.get_nowait()
             except queue.Empty:
-                return
+                return peak
+            if data:
+                peak = max(peak, rms(data))
 
     def stop(self):
         if self.proc is not None:
@@ -759,7 +762,10 @@ def main():
             # 호출어인지 묻는 동안에도 마이크는 켜 둔다 (그 사이 소리는 큐에 쌓였다가 다음에 읽힌다)
             if send(pcm, wake=True) != "wake":
                 continue
-            mic.clear()
+            dropped = mic.clear()
+            if dropped > max(MIN_THRESHOLD, noise[0] * 3.0):
+                # 맥이 확인하는 1~2초 사이에 한 번 더 부른 경우 (진단, 크기만)
+                log(f"·  호출 확인 중에 들어온 소리 버림 (최대 {dropped:.0f})")
 
         QUIET["frames"] = 0
         with MusicPause() as paused:
