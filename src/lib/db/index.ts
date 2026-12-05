@@ -50,6 +50,38 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_reminders_due ON reminders (due_at) WHERE delivered_at IS NULL AND cancelled_at IS NULL;
   `,
+  // 4: 위치 타임라인 (머문 곳 + 검색용 임베딩), 좌표→장소 이름 캐시, 동기화 위치 등 작은 설정값
+  `
+  CREATE TABLE timeline_visits (
+    id             TEXT    PRIMARY KEY,
+    start          INTEGER NOT NULL,
+    end            INTEGER NOT NULL,
+    lat            REAL    NOT NULL,
+    lon            REAL    NOT NULL,
+    name           TEXT,
+    address        TEXT,
+    category       TEXT,
+    semantic_type  TEXT,
+    source         TEXT    NOT NULL,
+    embedded_text  TEXT,
+    embedding      BLOB,
+    updated_at     INTEGER NOT NULL
+  );
+  CREATE INDEX idx_timeline_visits_start ON timeline_visits (start);
+
+  CREATE TABLE geocode_cache (
+    key         TEXT    PRIMARY KEY,
+    name        TEXT,
+    address     TEXT,
+    category    TEXT,
+    created_at  INTEGER NOT NULL
+  );
+
+  CREATE TABLE kv (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
+  );
+  `,
 ];
 
 function open(): DatabaseSync {

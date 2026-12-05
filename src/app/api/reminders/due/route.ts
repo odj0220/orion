@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { reminderSpeech } from "@/lib/reminders/intent";
 import { createReminder, listDue, listUpcoming, listRecentPast } from "@/lib/reminders/store";
 import { smartThingsHealthy } from "@/lib/smarthome/smartthings";
+import { syncTimelineSoon } from "@/lib/timeline/sync";
 
 const ST_EXPIRED = "스마트싱스 토큰 다시 넣기";
 
@@ -19,6 +20,7 @@ async function warnIfSmartThingsExpired() {
 export async function GET() {
   await connection();
   await warnIfSmartThingsExpired().catch((err) => console.error("[home]", err));
+  syncTimelineSoon(); // 위치 타임라인 동기화 (10분에 한 번, 백그라운드)
   const now = new Date();
   return Response.json({
     due: listDue(now.getTime()).map((r) => ({ id: r.id, title: r.title, speech: reminderSpeech(r.title, r.dueAt, now) })),

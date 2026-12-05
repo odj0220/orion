@@ -17,6 +17,7 @@ import { updateMemoriesFrom, withMemories } from "@/lib/memory/long-term";
 import { detectMusicCommand } from "@/lib/music/command";
 import { handleReminderIntent } from "@/lib/reminders/intent";
 import { handleHomeIntent } from "@/lib/smarthome/intent";
+import { handleTimelineIntent } from "@/lib/timeline/intent";
 import { handleWeatherIntent } from "@/lib/weather/weather";
 import { handleClockIntent } from "@/lib/clock/time";
 import { transcribe } from "@/lib/stt/whisper";
@@ -122,7 +123,7 @@ export async function POST(request: Request) {
         }
 
         // 스마트홈(보일러·에어컨·커튼 등) 또는 알림이면 처리하고 정해진 문장으로 바로 대답한다
-        const reminderReply = await (async () => handleClockIntent(transcript) ?? (await handleHomeIntent(transcript)) ?? (await handleWeatherIntent(transcript)) ?? handleReminderIntent(transcript))().catch((err) => {
+        const reminderReply = await (async () => handleClockIntent(transcript) ?? (await handleHomeIntent(transcript)) ?? (await handleWeatherIntent(transcript)) ?? (await handleTimelineIntent(transcript)) ?? handleReminderIntent(transcript))().catch((err) => {
           console.error("[reminder]", err);
           return null;
         });

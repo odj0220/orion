@@ -21,6 +21,7 @@
 | 스마트홈 | "보일러 몇 도야?", "커튼 열어줘", "TV 꺼줘" | 삼성 SmartThings |
 | 날씨 | "내일 날씨", "주말 부산 날씨" | Open-Meteo (키 없음) |
 | 시각 | "지금 몇 시야?", "오늘 며칠이야?" | 코드 |
+| 위치 기록 (RAG) | "작년 여름에 어디 갔었지?", "지난달 병원 언제 갔어?" | 개인 폰 OwnTracks → GCP 타임라인 API → 로컬 임베딩 검색 + Ollama |
 
 웹 채팅(`http://<맥 IP>:3000`)으로도 같은 기능을 쓸 수 있다.
 
@@ -32,7 +33,8 @@
   - whisper.cpp (음성 인식)
   - Qwen3-TTS (목소리 복제 TTS, mlx-audio)
 - **안드로이드폰 (귀와 입)**: Termux에서 늘 듣다가 "오리온"이라고 부르면 띠링 → 명령 녹음 → 대답을 재생한다. 설치 방법은 [`phone/README.md`](phone/README.md)에 있다.
-- **클라우드 예외**: SmartThings(기기 조작), Open-Meteo(날씨, 좌표만 전송), Gemini(검색, 질문과 최근 대화 몇 마디만 전송). 나머지는 모두 로컬에서 처리한다.
+- **위치 타임라인**: 개인 폰의 OwnTracks가 위치를 [`cloud/timeline`](cloud/timeline/README.md)(Cloud Run + Firestore)에 쌓는다. 맥이 10분마다 가져와 머문 곳을 계산하고, 카카오로 장소 이름을 붙이고, 임베딩해서 질문에 답한다. 구글 타임라인 과거 기록은 `npx tsx --conditions=react-server --env-file=.env.local scripts/import-google-timeline.ts <Timeline.json>`로 넣는다.
+- **클라우드 예외**: SmartThings(기기 조작), Open-Meteo(날씨, 좌표만 전송), Gemini(검색, 질문과 최근 대화 몇 마디만 전송), GCP(위치 타임라인 원본), 카카오 로컬(좌표 → 장소 이름). 대화·검색·대답 생성은 로컬에서 처리한다.
 
 ### 호출어 "오리온"
 - "오리온" **한 마디에만** 반응한다. "오리온 날씨 알려줘"처럼 이어서 말하면 무시한다.
@@ -62,12 +64,14 @@ src/
     music/             # 음악 명령 판별 (정규식)
     smarthome/         # SmartThings
     weather/ clock/    # 날씨, 시각
+    timeline/          # 위치 기록: 머문 곳 계산, 카카오 장소 이름, 동기화, 임베딩 검색(RAG)
 scripts/
   install-autostart.sh # 빌드 후 launchd 등록 (web / whisper / tts / caffeinate)
   whisper-server.sh    # whisper.cpp 서버
   tts_server.py        # 목소리 복제 TTS 서버
   phone-adb-wifi.sh    # 폰 재부팅 후 음악 제어용 무선 ADB 연결
 phone/                 # 폰(Termux) 상시 듣기 프로그램과 안내 문서
+cloud/timeline/        # 위치 타임라인 API (GCP Cloud Run + Firestore)
 ```
 
 ## 시작하기 (맥)
@@ -76,6 +80,7 @@ phone/                 # 폰(Termux) 상시 듣기 프로그램과 안내 문서
 # 1. LLM
 brew install ollama
 ollama pull exaone3.5:7.8b
+ollama pull bge-m3            # 위치 기록 검색용 임베딩
 
 # 2. 음성 인식
 brew install whisper-cpp

@@ -12,6 +12,7 @@ import { updateMemoriesFrom, withMemories } from "@/lib/memory/long-term";
 import { detectMusicCommand, youtubeMusicUrl } from "@/lib/music/command";
 import { handleReminderIntent } from "@/lib/reminders/intent";
 import { handleHomeIntent } from "@/lib/smarthome/intent";
+import { handleTimelineIntent } from "@/lib/timeline/intent";
 import { handleWeatherIntent } from "@/lib/weather/weather";
 import { handleClockIntent } from "@/lib/clock/time";
 import type { ChatMessage } from "@/types/chat";
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
   }
 
   // 알림 등록/조회/취소면 처리하고 정해진 문장으로 바로 대답한다
-  const reminderReply = await (async () => handleClockIntent(message) ?? (await handleHomeIntent(message)) ?? (await handleWeatherIntent(message)) ?? handleReminderIntent(message))().catch((err) => {
+  const reminderReply = await (async () => handleClockIntent(message) ?? (await handleHomeIntent(message)) ?? (await handleWeatherIntent(message)) ?? (await handleTimelineIntent(message)) ?? handleReminderIntent(message))().catch((err) => {
     console.error("[reminder]", err);
     return null;
   });

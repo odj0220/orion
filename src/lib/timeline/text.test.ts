@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+
+import { isTimelineQuestion } from "./intent";
+import { placeLabel, visitText } from "./text";
+
+const v = {
+  start: new Date(2025, 7, 2, 10, 0).getTime(),
+  end: new Date(2025, 7, 2, 13, 30).getTime(),
+  name: "경포해변",
+  address: "강원 강릉시 창해로 514",
+  category: "여행 > 관광,명소 > 해수욕장,해변",
+  semanticType: null,
+};
+
+describe("머문 곳 문장", () => {
+  it("날짜·시간·머문 시간·장소·분류·주소", () => {
+    expect(visitText(v)).toBe("2025년 8월 2일 (토) 오전 10시부터 3시간 30분 동안 경포해변 (관광,명소 > 해수욕장,해변, 강원 강릉시 창해로 514)");
+  });
+
+  it("집·회사는 이름 대신 표시", () => {
+    expect(placeLabel({ ...v, semanticType: "HOME" })).toBe("집");
+    expect(placeLabel({ ...v, semanticType: "INFERRED_WORK" })).toBe("회사");
+    expect(placeLabel({ ...v, name: null })).toBe("강원 강릉시 창해로 514");
+    expect(placeLabel({ ...v, name: null, address: null })).toBe("이름 모를 곳");
+  });
+});
+
+describe("위치 기록 질문인지", () => {
+  it.each(["작년 여름에 어디 갔었지?", "지난달 병원 언제 갔어?", "이번 달 카페 몇 번 갔어?", "어제 어디 있었어?", "주말에 어디 놀러 갔지"])(
+    "%s → 예",
+    (t) => expect(isTimelineQuestion(t)).toBe(true),
+  );
+  it.each(["오늘 날씨 어때?", "음악 틀어줘", "내일 3시에 치과 알려줘", "어디야?"])("%s → 아니오", (t) => {
+    expect(isTimelineQuestion(t)).toBe(false);
+  });
+});
