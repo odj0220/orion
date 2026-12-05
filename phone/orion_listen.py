@@ -370,7 +370,9 @@ def capture_utterance(mic, noise, end_frames, timeout=None, wake=False):
     quiet_run = QUIET["frames"]
     quiet_before = 0
     lead = 0
-    burst, burst_pre, burst_run, burst_quiet, burst_ref = None, collections.deque(maxlen=5), 0, 0, 0.0
+    burst, burst_pre, burst_run, burst_quiet, burst_ref = None, collections.deque(maxlen=PREROLL_FRAMES), 0, 0, 0.0
+    burst_lead = 0
+    burst_block = False  # 조용할 때 시작된 말이 이어지는 중 (그 말 자체가 주변 수준을 끌어올린 것이므로 크게 부른 소리가 아니다)
     started = time.time()
 
     while True:
@@ -383,24 +385,29 @@ def capture_utterance(mic, noise, end_frames, timeout=None, wake=False):
             ambient = sum(AMBIENT) / len(AMBIENT) if len(AMBIENT) >= AMBIENT_FRAMES // 2 else 0.0
             if burst is None:
                 burst_pre.append(frame)
-                busy = ambient > threshold  # 조용할 땐 앞뒤 1초 공백 규칙만 쓴다
-                if busy and level > ambient * LOUD_RATIO:
+                busy = ambient > threshold  # 조용할 땐 앞뒤 0.7초 공백 규칙만 쓴다
+                if not busy and level > threshold:
+                    burst_block = True
+                elif level < max(threshold, ambient * LOUD_RATIO):
+                    burst_block = False
+                if busy and level > ambient * LOUD_RATIO and not burst_block:
                     burst_run += 1
                     if burst_run >= START_FRAMES:
                         burst, burst_ref, burst_quiet = list(burst_pre), ambient, 0
+                        burst_lead = len(burst) - burst_run  # 앞 여유분은 길이에 넣지 않는다
                 else:
                     burst_run = 0
             else:
                 burst.append(frame)
                 burst_quiet = burst_quiet + 1 if level < burst_ref * LOUD_RATIO else 0
                 if burst_quiet >= BURST_END_FRAMES:
-                    loud = len(burst) - burst_quiet
+                    loud = len(burst) - burst_quiet - burst_lead
                     if BURST_MIN_FRAMES <= loud <= BURST_MAX_FRAMES:
                         log(f"🔊 크게 부른 소리 ({loud * FRAME_MS}ms, 주변 {burst_ref:.0f})")
                         QUIET["frames"] = 0
                         return b"".join(burst[: len(burst) - burst_quiet + 3])
                     burst, burst_run = None, 0
-                elif len(burst) > BURST_MAX_FRAMES + BURST_END_FRAMES:
+                elif len(burst) - burst_lead > BURST_MAX_FRAMES + BURST_END_FRAMES:
                     burst, burst_run = None, 0  # 계속 크게 떠드는 중: 그 소리가 새 기준이 되도록 버린다
             track_ambient(level)
 
@@ -419,8 +426,9 @@ def capture_utterance(mic, noise, end_frames, timeout=None, wake=False):
                     if DEBUG:
                         log(f"말 시작 (level={level:.0f}, threshold={threshold:.0f})")
             else:
-                if loud_run:
-                    quiet_run = 0  # 짧은 소리라도 나면 공백은 처음부터 다시 센다
+                # 0.09초보다 짧은 딸깍·바스락 소리는 말이 아니므로 앞 공백을 끊지 않는다
+                # (예전엔 한 프레임만 튀어도 0.7초를 처음부터 다시 세서, 또렷이 불러도 버려졌다)
+                quiet_run += loud_run
                 loud_run = 0
                 quiet_run += 1
                 # 조용할 때만 소음 수준을 천천히 따라간다
@@ -438,8 +446,9 @@ def capture_utterance(mic, noise, end_frames, timeout=None, wake=False):
                     continue
                 QUIET["frames"] = silent_run
                 if wake and (quiet_before < WAKE_QUIET_BEFORE or voiced > WAKE_MAX_FRAMES or silent_run < end_frames):
-                    if DEBUG:
-                        log(f"호출어 아님: 앞 공백 {quiet_before * FRAME_MS}ms, 길이 {voiced * FRAME_MS}ms")
+                    if DEBUG or voiced <= WAKE_MAX_FRAMES:
+                        log(f"·  짧은 말 버림: 앞 공백 {quiet_before * FRAME_MS / 1000:.1f}초, "
+                            f"길이 {voiced * FRAME_MS / 1000:.1f}초 (기준: 앞뒤 {WAKE_QUIET_BEFORE * FRAME_MS / 1000:.1f}초)")
                     speech, preroll, loud_run = [], collections.deque(maxlen=PREROLL_FRAMES), 0
                     quiet_run = silent_run
                     continue
@@ -488,6 +497,8 @@ def send(pcm, wake, tts=None, music=False):
                 elif kind == "ignored":
                     if DEBUG:
                         log(f"   (호출 아님, 무시: {transcript})")
+                    elif wake:
+                        log("·  맥: 호출어 아님")  # 받아적은 내용은 남기지 않는다
                     result = "ignored"
                 elif kind == "wake":
                     log("✨ 호출됨")

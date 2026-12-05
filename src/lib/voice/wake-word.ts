@@ -71,3 +71,15 @@ export function containsWakeWord(transcript: string): boolean {
   }
   return false;
 }
+
+/**
+ * 진단용: 받아적은 말이 "오리온"과 얼마나 가까운지 (말 내용은 남기지 않고 숫자만 기록하려고).
+ * syllables: 한글 음절 수, distance: 3음절 구간 중 "오리온"과 가장 가까운 자모 차이
+ */
+export function wakeCloseness(transcript: string): { syllables: number; distance: number } {
+  const hangul = transcript.replace(/[^가-힣]/g, "");
+  if (hangul.length <= 3) return { syllables: hangul.length, distance: editDistance(jamo(hangul), ORION_JAMO) };
+  let best = Infinity;
+  for (let i = 0; i + 3 <= hangul.length; i++) best = Math.min(best, editDistance(jamo(hangul.slice(i, i + 3)), ORION_JAMO));
+  return { syllables: hangul.length, distance: best };
+}

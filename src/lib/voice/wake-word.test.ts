@@ -52,3 +52,13 @@ describe("soundsLikeWakeWord", () => {
     expect(soundsLikeWakeWord("오리")).toBe(false);
   });
 });
+
+import { wakeCloseness } from "./wake-word";
+
+describe("진단용 가까움", () => {
+  it("음절 수와 가장 가까운 자모 차이", () => {
+    expect(wakeCloseness("오리온")).toEqual({ syllables: 3, distance: 0 });
+    expect(wakeCloseness("리온")).toEqual({ syllables: 2, distance: 2 });
+    expect(wakeCloseness("저 오리옹 봐")).toEqual({ syllables: 5, distance: 1 });
+  });
+});

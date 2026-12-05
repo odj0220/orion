@@ -69,6 +69,17 @@ class WakeCaptureTest(unittest.TestCase):
         """앞 공백이 0.7초보다 짧음 → 보내지 않는다"""
         self.assertIsNone(capture([(SILENCE, 2), (VOICE, 2), (SILENCE, 0.4), (VOICE, 0.6), (SILENCE, 0.3)]))
 
+    def test_click_in_gap_does_not_reset(self):
+        """앞 공백 중간에 짧은 딸깍 소리(0.06초)가 있어도 공백으로 본다"""
+        pcm = capture([(SILENCE, 0.5), (LOUD, 0.06), (SILENCE, 0.4), (VOICE, 0.6), (SILENCE, 1.2)])
+        self.assertIsNotNone(pcm)
+
+    def test_loud_call_keeps_soft_start(self):
+        """크게 부른 소리는 앞쪽 0.2초 이상을 같이 보낸다 (작게 시작하는 "오"가 잘리지 않게)"""
+        pcm = capture([(SILENCE, 1), (CHATTER, 4), (LOUD, 0.6), (CHATTER, 1)])
+        self.assertIsNotNone(pcm)
+        self.assertGreaterEqual(seconds(pcm), 0.85)
+
     def test_long_speech_is_not_a_call(self):
         """앞뒤 공백이 있어도 1.8초보다 길면 "오리온" 한 마디가 아니다"""
         self.assertIsNone(capture([(SILENCE, 2), (VOICE, 3), (SILENCE, 1.2)]))
