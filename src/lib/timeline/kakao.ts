@@ -2,6 +2,7 @@ import "server-only";
 
 import { getDb } from "@/lib/db";
 
+import { lookupAbroad } from "./osm";
 import { abroadLabel, inKorea } from "./spots";
 
 /**
@@ -63,14 +64,29 @@ async function kakao<T>(path: string, key: string): Promise<T> {
 }
 
 export async function lookupPlace(lat: number, lon: number): Promise<PlaceInfo> {
-  // 한국 밖(일본 여행 등)은 카카오가 모르므로 보내지 않는다
-  if (!inKorea(lat, lon)) return { name: null, address: abroadLabel(lat, lon), category: null };
-  const key = process.env.KAKAO_REST_API_KEY?.trim();
-  if (!key) return { name: null, address: null, category: null };
   const cacheKey = `${lat.toFixed(4)},${lon.toFixed(4)}`;
   const db = getDb();
   const cached = db.prepare("SELECT name, address, category FROM geocode_cache WHERE key = ?").get(cacheKey) as PlaceInfo | undefined;
-  if (cached) return cached;
+  if (cached && (cached.name || cached.address)) return cached;
+  const save = (info: PlaceInfo) => {
+    db.prepare("INSERT OR REPLACE INTO geocode_cache (key, name, address, category, created_at) VALUES (?, ?, ?, ?, ?)").run(
+      cacheKey, info.name, info.address, info.category, Date.now(),
+    );
+    return info;
+  };
+
+  // 한국 밖(일본 여행 등)은 카카오가 모르므로 OpenStreetMap으로
+  if (!inKorea(lat, lon)) {
+    const country = abroadLabel(lat, lon);
+    return save(
+      await lookupAbroad(lat, lon, country).catch((err) => {
+        console.error("[timeline] osm", err instanceof Error ? err.message : err);
+        return { name: null, address: country, category: null };
+      }),
+    );
+  }
+  const key = process.env.KAKAO_REST_API_KEY?.trim();
+  if (!key) return { name: null, address: null, category: null };
 
   const xy = `x=${lon}&y=${lat}`;
   const [addr, ...near] = await Promise.all([

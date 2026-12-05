@@ -34,7 +34,7 @@
   - Qwen3-TTS (목소리 복제 TTS, mlx-audio)
 - **안드로이드폰 (귀와 입)**: Termux에서 늘 듣다가 "오리온"이라고 부르면 띠링 → 명령 녹음 → 대답을 재생한다. 설치 방법은 [`phone/README.md`](phone/README.md)에 있다.
 - **위치 타임라인**: 개인 폰의 OwnTracks가 위치를 [`cloud/timeline`](cloud/timeline/README.md)(Cloud Run + Firestore)에 쌓는다. 맥이 10분마다 가져와 머문 곳을 계산하고, 카카오로 장소 이름을 붙이고, 임베딩해서 질문에 답한다. 구글 타임라인 과거 기록은 `npx tsx --conditions=react-server --env-file=.env.local scripts/import-google-timeline.ts <Timeline.json>`로 넣는다.
-- **클라우드 예외**: SmartThings(기기 조작), Open-Meteo(날씨, 좌표만 전송), Gemini(검색, 질문과 최근 대화 몇 마디만 전송), GCP(위치 타임라인 원본), 카카오 로컬(좌표 → 장소 이름). 대화·검색·대답 생성은 로컬에서 처리한다.
+- **클라우드 예외**: SmartThings(기기 조작), Open-Meteo(날씨, 좌표만 전송), Gemini(검색, 질문과 최근 대화 몇 마디만 전송), GCP(위치 타임라인 원본), 카카오 로컬(좌표 → 장소 이름), OpenStreetMap(한국 밖 좌표 → 장소 이름). 대화·검색·대답 생성은 로컬에서 처리한다.
 
 ### 호출어 "오리온"
 - "오리온" **한 마디에만** 반응한다. "오리온 날씨 알려줘"처럼 이어서 말하면 무시한다.
