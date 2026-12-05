@@ -38,3 +38,13 @@ describe("질문 속 기간", () => {
     expect(parseRange("바닷가 갔던 날 언제야?", now)).toBeNull();
   });
 });
+
+describe("요즘", () => {
+  it("요즘·최근은 오늘까지 30일", async () => {
+    const { parseRange } = await import("./range");
+    const r = parseRange("요즘 카페 자주 갔었나?", new Date(2026, 11, 5, 15))!;
+    expect(r.label).toBe("최근 한 달");
+    expect(new Date(r.from)).toEqual(new Date(2026, 10, 5));
+    expect(new Date(r.to)).toEqual(new Date(2026, 11, 6));
+  });
+});

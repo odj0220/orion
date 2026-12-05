@@ -4,8 +4,9 @@ import { streamChat } from "@/lib/llm/ollama";
 
 import { countAnswer, dayDigest, spokenDay, tidyReply, tripAnswer, whenAnswer } from "./answer";
 import { cosine, embed } from "./embed";
-import { parseRange } from "./range";
+import { parseRange, type Range } from "./range";
 import { allEmbeddedVisits, countVisits, visitsBetween, visitsMatching, type StoredVisit } from "./store";
+import { understandQuestion } from "./understand";
 
 /**
  * 위치 기록 질문 ("작년 여름에 어디 갔었지?", "지난달 병원 언제 갔어?") — RAG.
@@ -14,7 +15,7 @@ import { allEmbeddedVisits, countVisits, visitsBetween, visitsMatching, type Sto
  */
 
 export const TIMELINE_Q =
-  /어디\s*(?:갔|가\s*있었|있었|다녀|들렀|놀러)|언제\s*(?:갔|왔|다녀|들렀)|몇\s*번\s*(?:갔|다녀|들렀|왔)|갔었|다녀왔|들렀었|방문했|타임라인|동선|어디어디/;
+  /어디\s*(?:갔|가\s*있었|있었|다녀|들렀|놀러)|언제\s*(?:갔|왔|다녀|들렀)|몇\s*번\s*(?:갔|다녀|들렀|왔)|갔었|갔던|다녀왔|다녀온|들렀었|방문했|간\s*(?:게|거|적|날)|타임라인|동선|어디어디/;
 
 const MAX_CONTEXT = 40;
 const TOP_K = 15;
@@ -43,14 +44,62 @@ export function isTimelineQuestion(text: string): boolean {
   return TIMELINE_Q.test(text);
 }
 
+const COUNTRIES = /^(?:해외|일본|중국|대만|홍콩|마카오|미국|캐나다|멕시코|베트남|태국|필리핀|싱가포르|말레이시아|인도네시아|몽골|호주|뉴질랜드|영국|프랑스|독일|이탈리아|스페인|스위스|체코|튀르키예|터키)$/;
+
+function isCountry(place: string | null): boolean {
+  return Boolean(place && COUNTRIES.test(place));
+}
+
+/** 질문 해석 결과: 무엇을 찾을지 (장소 낱말, 기간, 묻는 것) */
+interface Plan {
+  words: string[];
+  range: Range | null;
+  asksCount: boolean;
+  asksWhen: boolean;
+  /** 사용자가 짚은 장소 (기록이 없을 때 "○○에 간 기록이 없어요"에 쓴다) */
+  asked: string | null;
+  country: boolean;
+}
+
+/** 예전 방식: 낱말 규칙으로 해석 */
+function planByRules(text: string, now: Date): Plan {
+  const words = placeWords(text);
+  const country = words.find((w) => /^(?:일본|해외)$/.test(w));
+  return {
+    words: country ? [country] : words,
+    range: parseRange(text, now),
+    asksCount: /몇\s*번|몇\s*회|얼마나\s*자주/.test(text),
+    asksWhen: /언제/.test(text),
+    asked: words[0] ?? null,
+    country: Boolean(country),
+  };
+}
+
+/** 로컬 모델이 뜻을 뽑고, 기간 계산은 코드가 한다. 모델이 실패하면 낱말 규칙으로 */
+async function planByModel(text: string, now: Date): Promise<Plan> {
+  try {
+    const u = await understandQuestion(text);
+    console.log("[timeline] 해석", JSON.stringify(u));
+    return {
+      words: u.place ? [u.place] : [],
+      range: (u.period ? parseRange(u.period, now) : null) ?? parseRange(text, now),
+      asksCount: u.ask === "count",
+      asksWhen: u.ask === "when",
+      asked: u.place,
+      // 모델이 도시("오사카")를 나라로 볼 때가 있어 나라 이름인지 코드가 한 번 더 본다
+      country: u.country && isCountry(u.place),
+    };
+  } catch (err) {
+    console.error("[timeline] 해석 실패, 낱말 규칙으로", err instanceof Error ? err.message : err);
+    return planByRules(text, now);
+  }
+}
+
 type Retrieved = { visits: StoredVisit[]; label: string | null; word: string | null };
 
-async function retrieve(text: string, now: Date): Promise<Retrieved> {
-  const range = parseRange(text, now);
-  // 장소 이름·종류로 물으면 ("병원 언제 갔지?") 이름·분류에서 바로 찾는다
-  // 나라를 물으면 ("일본 여행 언제 갔지?") 그 나라 기록만 — 다른 낱말이 섞이면 엉뚱한 기록까지 걸린다
-  const country = placeWords(text).find((w) => /^(?:일본|해외)$/.test(w));
-  const words = country ? [country] : placeWords(text);
+async function retrieve(text: string, plan: Plan): Promise<Retrieved> {
+  const { words, range } = plan;
+  // 장소 이름·종류로 물으면 ("병원 언제 갔지?") 이름·분류·주소에서 바로 찾는다
   const matched = visitsMatching(words, range?.from, range?.to, 500);
   if (matched.length) {
     const word = words.find((w) => matched.some((v) => [v.name, v.category, v.address].some((f) => f?.includes(w)))) ?? words[0];
@@ -72,22 +121,28 @@ async function retrieve(text: string, now: Date): Promise<Retrieved> {
   return { visits: top, label: range?.label ?? null, word: null };
 }
 
+/** 질문 해석 방식: "model"(로컬 모델, 기본) 또는 "rules"(낱말 규칙) */
+export type TimelineParser = "model" | "rules";
 
-export async function handleTimelineIntent(text: string, now = new Date()): Promise<string | null> {
+export async function handleTimelineIntent(
+  text: string,
+  now = new Date(),
+  parser: TimelineParser = process.env.TIMELINE_PARSER === "rules" ? "rules" : "model",
+): Promise<string | null> {
   if (!isTimelineQuestion(text)) return null;
   if (countVisits() === 0) return "아직 위치 기록이 없어요. 기록이 쌓이면 어디 다녀왔는지 알려드릴게요.";
 
-  const { visits, label, word } = await retrieve(text, now);
+  const plan = parser === "model" ? await planByModel(text, now) : planByRules(text, now);
+  const { visits, label, word } = await retrieve(text, plan);
   console.log(`[timeline] 질문 → 기록 ${visits.length}건${label ? ` (${label})` : ""}${word ? " [장소 낱말]" : ""}`);
 
   // 장소를 짚어 "몇 번" / "언제"를 물으면 코드가 센다
-  const asksCount = /몇\s*번|몇\s*회|얼마나\s*자주/.test(text);
-  const asksWhen = /언제/.test(text);
-  if (word && /^(?:일본|해외)$/.test(word) && (asksCount || asksWhen)) return tripAnswer(visits, word, label, now);
+  const { asksCount, asksWhen } = plan;
+  if (word && plan.country && (asksCount || asksWhen)) return tripAnswer(visits, word, label, now);
   if (word && asksCount) return countAnswer(visits, word, label, now);
   if (word && asksWhen) return whenAnswer(visits, word, label, now);
   // 장소를 짚었는데 맞는 기록이 없으면 없다고 (다른 기록으로 지어내지 않게)
-  const asked = placeWords(text)[0];
+  const asked = plan.asked;
   if (asked && (asksCount || asksWhen)) return asksCount ? countAnswer([], asked, label, now) : whenAnswer([], asked, label, now);
   if (!visits.length) return label ? `${label}에는 위치 기록이 없어요.` : "관련된 위치 기록을 찾지 못했어요.";
 

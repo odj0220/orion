@@ -94,12 +94,17 @@ export function visitsBetween(from: number, to: number, limit = 200): StoredVisi
 
 /** 장소 이름·분류·주소에 낱말이 들어간 기록 (최근 것부터) */
 /** 한국 밖 머문 곳은 address가 나라 이름으로 시작한다 ("일본 ○○시 …") — "일본"은 일식집이 아니라 이걸로 찾는다 */
-const COUNTRY_WORDS = new Set(["일본", "해외"]);
+const COUNTRY_WORDS = new Set(["일본"]);
+/** "해외": 좌표가 한국 밖인 곳 전부 (spots.ts inKorea와 같은 경계) */
+const ABROAD_SQL =
+  "(NOT (lat BETWEEN 33.0 AND 38.7 AND lon BETWEEN 124.5 AND 131.9) OR (lat < 36.0 AND lon > 129.65) OR (lat < 34.75 AND lon > 129.1))";
 
 export function visitsMatching(words: string[], from = 0, to = Number.MAX_SAFE_INTEGER, limit = 30): StoredVisit[] {
   if (!words.length) return [];
-  const cond = words.map((w) => (COUNTRY_WORDS.has(w) ? "(address = ? OR address LIKE ?)" : "(name LIKE ? OR category LIKE ? OR address LIKE ?)")).join(" OR ");
-  const args = words.flatMap((w) => (COUNTRY_WORDS.has(w) ? [w, `${w} %`] : [`%${w}%`, `%${w}%`, `%${w}%`]));
+  const cond = words
+    .map((w) => (w === "해외" ? ABROAD_SQL : COUNTRY_WORDS.has(w) ? "(address = ? OR address LIKE ?)" : "(name LIKE ? OR category LIKE ? OR address LIKE ?)"))
+    .join(" OR ");
+  const args = words.flatMap((w) => (w === "해외" ? [] : COUNTRY_WORDS.has(w) ? [w, `${w} %`] : [`%${w}%`, `%${w}%`, `%${w}%`]));
   return (
     getDb()
       .prepare(`SELECT * FROM timeline_visits WHERE (${cond}) AND start >= ? AND start < ? ORDER BY start DESC LIMIT ?`)

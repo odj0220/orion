@@ -57,5 +57,6 @@ export function parseRange(text: string, now = new Date()): Range | null {
   }
   if (yearOffset) return { from: day(yy, 0, 1), to: day(yy + 1, 0, 1), label: `${yy}년` };
   if (/올해|금년/.test(t)) return { from: day(y, 0, 1), to: day(y + 1, 0, 1), label: `${y}년` };
+  if (/요즘|요새|최근/.test(t)) return { from: day(y, m, d - 30), to: day(y, m, d + 1), label: "최근 한 달" };
   return null;
 }

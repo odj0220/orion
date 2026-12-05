@@ -56,3 +56,12 @@ describe("장소 낱말: 요청하는 말과 \"여행\"은 빼기", () => {
     expect(placeWords("병원 언제 갔는지 알려줘")).toEqual(["병원"]);
   });
 });
+
+describe("위치 질문 관문: 여러 말투", () => {
+  it.each(["일본 갔던 거 언제였지?", "마지막으로 치과 간 게 언제야?", "부산 다녀온 날 언제야?"])("%s", (q) => {
+    expect(isTimelineQuestion(q)).toBe(true);
+  });
+  it.each(["내일 어디 갈까?", "간식 먹을래", "이거 간단하게 해줘"])("%s → 아님", (q) => {
+    expect(isTimelineQuestion(q)).toBe(false);
+  });
+});

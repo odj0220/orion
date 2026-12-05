@@ -65,7 +65,7 @@
 8. ~~음악: 유튜브 뮤직 ("○○ 틀어줘", 끄기/다음 곡/볼륨)~~ ✅
 9. ~~스마트홈: SmartThings ("보일러 온도 확인해줘", "커튼 열어줘")~~ ✅
 10. ~~날씨 (Open-Meteo)~~ ✅
-11. 위치 타임라인 RAG — 개인 폰 OwnTracks → `cloud/timeline`(GCP) → 맥 `src/lib/timeline/`: 머문 곳 계산(`staypoints.ts`) → 카카오 장소 이름 → 로컬 SQLite + 클라우드 visits → bge-m3 임베딩 → 질문 기간은 SQL, 애매하면 임베딩 검색 → 로컬 모델이 대답 (Gemini로 보내지 않음). 동기화는 폰이 알림 확인할 때 10분마다. 구글 타임라인 과거 기록은 `scripts/import-google-timeline.ts`
+11. 위치 타임라인 RAG — 개인 폰 OwnTracks → `cloud/timeline`(GCP) → 맥 `src/lib/timeline/`: 머문 곳 계산(`staypoints.ts`) → 카카오 장소 이름 → 로컬 SQLite + 클라우드 visits → bge-m3 임베딩 → 질문 해석은 로컬 모델이 JSON(장소·기간·묻는 것)으로(`understand.ts`, `TIMELINE_PARSER=rules`면 예전 낱말 규칙), 기간·횟수 계산과 검색은 코드, 애매하면 임베딩 검색 → 로컬 모델이 대답 (Gemini로 보내지 않음). 동기화는 폰이 알림 확인할 때 10분마다. 구글 타임라인 과거 기록은 `scripts/import-google-timeline.ts`
 12. 이후: 파일 검색 등 기능 확장
 
 ## Next.js 16 주의
