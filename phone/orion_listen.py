@@ -372,6 +372,7 @@ def capture_utterance(mic, noise, end_frames, timeout=None, wake=False):
     lead = 0
     burst, burst_pre, burst_run, burst_quiet, burst_ref = None, collections.deque(maxlen=PREROLL_FRAMES), 0, 0, 0.0
     burst_lead = 0
+    soft_run, soft_peak = 0, 0.0  # 진단: 문턱 절반 이상이지만 문턱은 못 넘은 소리 (작게 부른 호출을 놓쳤는지 보려고)
     burst_block = False  # 조용할 때 시작된 말이 이어지는 중 (그 말 자체가 주변 수준을 끌어올린 것이므로 크게 부른 소리가 아니다)
     started = time.time()
 
@@ -426,6 +427,13 @@ def capture_utterance(mic, noise, end_frames, timeout=None, wake=False):
                     if DEBUG:
                         log(f"말 시작 (level={level:.0f}, threshold={threshold:.0f})")
             else:
+                if wake:
+                    if level > threshold * 0.5:
+                        soft_run, soft_peak = soft_run + 1, max(soft_peak, level)
+                    else:
+                        if soft_run >= MIN_SPEECH_FRAMES:  # 0.24초 이상 이어진 작은 소리
+                            log(f"·  작은 소리 놓침 (최대 {soft_peak:.0f}, 문턱 {threshold:.0f}, {soft_run * FRAME_MS / 1000:.1f}초)")
+                        soft_run, soft_peak = 0, 0.0
                 # 0.09초보다 짧은 딸깍·바스락 소리는 말이 아니므로 앞 공백을 끊지 않는다
                 # (예전엔 한 프레임만 튀어도 0.7초를 처음부터 다시 세서, 또렷이 불러도 버려졌다)
                 quiet_run += loud_run
