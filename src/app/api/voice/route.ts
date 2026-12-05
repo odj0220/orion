@@ -20,7 +20,7 @@ import { handleHomeIntent } from "@/lib/smarthome/intent";
 import { handleTimelineIntent } from "@/lib/timeline/intent";
 import { handleWeatherIntent } from "@/lib/weather/weather";
 import { handleClockIntent } from "@/lib/clock/time";
-import { transcribe } from "@/lib/stt/whisper";
+import { transcribeDetailed, type Transcript } from "@/lib/stt/whisper";
 import { createSentenceSplitter } from "@/lib/voice/sentences";
 import { isIntendedRequest } from "@/lib/voice/intended";
 import { containsWakeWord, detectWakeWord, wakeCloseness } from "@/lib/voice/wake-word";
@@ -38,7 +38,7 @@ const MAX_COMMAND_CHARS = 40;
 const WAKE_DEBUG_UNTIL = Date.parse("2026-12-06T23:59:59+09:00");
 const WAKE_DEBUG_FILE = join(homedir(), "Library/Logs/orion/wake-debug.log");
 
-function logWake(transcript: string, music: boolean, woke: boolean) {
+function logWake(transcript: string, music: boolean, woke: boolean, score?: Transcript) {
   if (Date.now() > WAKE_DEBUG_UNTIL) return;
   const at = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" });
   // 깨어난 말, 그리고 놓친 호출을 찾으려고 무시한 짧은 말(6음절 이하)도 받아적은 그대로 남긴다 (소유자 요청, 2026-12-05)
@@ -48,6 +48,8 @@ function logWake(transcript: string, music: boolean, woke: boolean) {
     if (syllables > 6) return;
     line = `무시 ${line} (${syllables}음절, "오리온"과 자모 ${distance}개 차이)`;
   }
+  // Whisper 확신 점수 (진짜 호출과 소리를 지어낸 경우를 가르는 기준을 찾으려고)
+  if (score) line += ` [확신 ${score.avgLogprob.toFixed(2)}, 말 없음 ${score.noSpeechProb.toFixed(2)}]`;
   try {
     appendFileSync(WAKE_DEBUG_FILE, `${at}${music ? " [음악]" : ""} ${line}\n`);
   } catch {
@@ -102,7 +104,8 @@ export async function POST(request: Request) {
         controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
 
       try {
-        const transcript = await transcribe(audio, contentType);
+        const heard = await transcribeDetailed(audio, contentType);
+        const transcript = heard.text;
         if (!transcript || HALLUCINATIONS.some((re) => re.test(transcript))) {
           if (wakeMode) logWakeEmpty(!transcript, musicMode);
           send({ type: "empty" });
@@ -114,7 +117,7 @@ export async function POST(request: Request) {
           // "오리온"이라고만 불렀을 때만 깨어난다. 이어서 말한 문장은 오인식 방지를 위해 무시.
           const wake = detectWakeWord(transcript);
           const woke = musicMode ? containsWakeWord(transcript) : wake.woke && !wake.command;
-          logWake(transcript, musicMode, woke);
+          logWake(transcript, musicMode, woke, heard);
           send({ type: woke ? "wake" : "ignored" });
           return;
         }
