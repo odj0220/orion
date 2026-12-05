@@ -2,7 +2,7 @@ import "server-only";
 
 import { streamChat } from "@/lib/llm/ollama";
 
-import { countAnswer, dayDigest, spokenDay, tidyReply, whenAnswer } from "./answer";
+import { countAnswer, dayDigest, spokenDay, tidyReply, tripAnswer, whenAnswer } from "./answer";
 import { cosine, embed } from "./embed";
 import { parseRange } from "./range";
 import { allEmbeddedVisits, countVisits, visitsBetween, visitsMatching, type StoredVisit } from "./store";
@@ -79,6 +79,7 @@ export async function handleTimelineIntent(text: string, now = new Date()): Prom
   // 장소를 짚어 "몇 번" / "언제"를 물으면 코드가 센다
   const asksCount = /몇\s*번|몇\s*회|얼마나\s*자주/.test(text);
   const asksWhen = /언제/.test(text);
+  if (word && /^(?:일본|해외)$/.test(word) && (asksCount || asksWhen)) return tripAnswer(visits, word, label, now);
   if (word && asksCount) return countAnswer(visits, word, label, now);
   if (word && asksWhen) return whenAnswer(visits, word, label, now);
   // 장소를 짚었는데 맞는 기록이 없으면 없다고 (다른 기록으로 지어내지 않게)

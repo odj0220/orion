@@ -36,9 +36,15 @@ export function groupSpots(items: SpotInput[], radiusM = SPOT_RADIUS_M): Spot[] 
   return spots.map(({ lat, lon, members }) => ({ lat, lon, members }));
 }
 
-/** 카카오 지도가 다루는 범위 (대략 한국, 독도 포함) */
+/**
+ * 카카오 지도가 다루는 범위 (대략 한국, 울릉도·독도 포함).
+ * 네모 범위만 쓰면 규슈 북부(후쿠오카·나가사키)와 쓰시마가 들어가므로 그쪽은 뺀다.
+ */
 export function inKorea(lat: number, lon: number): boolean {
-  return lat >= 33.0 && lat <= 38.7 && lon >= 124.5 && lon <= 131.9;
+  if (lat < 33.0 || lat > 38.7 || lon < 124.5 || lon > 131.9) return false;
+  if (lat < 36.0 && lon > 129.65) return false; // 규슈·야마구치 (한국 동남쪽 끝 포항 호미곶이 약 129.57)
+  if (lat < 34.75 && lon > 129.1) return false; // 쓰시마 (부산 태종대는 위도 35.05)
+  return true;
 }
 
 /** 한국 밖이면 대략 어느 나라인지 (카카오에 보내지 않고 표시만) */

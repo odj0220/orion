@@ -63,3 +63,18 @@ describe("대답 다듬기", () => {
     );
   });
 });
+
+import { tripAnswer } from "./answer";
+
+describe("나라 여행", () => {
+  const day = (m: number, d: number, h = 12) => v(2026, m, d, h, 120, "x", { address: "일본" });
+  it("이어진 날짜는 한 번의 여행", () => {
+    expect(tripAnswer([day(4, 24), day(4, 25, 9), day(4, 25, 18), day(4, 26)], "일본", null, now)).toBe("일본은 4월 24일부터 26일까지 다녀왔어요.");
+  });
+  it("떨어진 날짜는 다른 여행", () => {
+    expect(tripAnswer([day(4, 24), day(4, 25), day(8, 3)], "일본", null, now)).toBe("일본은 2번 다녀왔어요. 가장 최근은 8월 3일 월요일이었어요.");
+  });
+  it("없으면 없다고", () => {
+    expect(tripAnswer([], "해외", "작년", now)).toBe("작년에는 해외에 다녀온 기록이 없어요.");
+  });
+});

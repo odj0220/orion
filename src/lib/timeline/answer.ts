@@ -41,7 +41,7 @@ export function whenAnswer(visits: VisitLike[], word: string, label: string | nu
   const [latest, ...rest] = days;
   const before = rest.slice(0, 3).map((v) => spokenDay(v.start, now).replace(/ \S+요일$/, ""));
   return (
-    `${label ? `${label} ` : ""}${topic(word)} 가장 최근에 ${spokenDay(latest.start, now)}에 갔어요 (${placeLabel(latest)}).` +
+    `${label ? `${label} ` : ""}${topic(word)} 가장 최근에 ${spokenDay(latest.start, now)}에 갔어요${placeLabel(latest) === word ? "" : ` (${placeLabel(latest)})`}.` +
     (before.length ? ` 그 전에는 ${before.join(", ")}에도 갔어요.` : "")
   );
 }
@@ -81,4 +81,25 @@ export function tidyReply(text: string): string {
     .replace(/\s{2,}/g, " ")
     .trim();
   return (flat.match(/[^.!?]+[.!?]?/g) ?? []).slice(0, 3).join("").trim();
+}
+
+/** 나라(여행): 이어진 날짜는 한 번의 여행으로 — "일본은 4월 24일부터 26일까지 다녀왔어요" */
+export function tripAnswer(visits: VisitLike[], country: string, label: string | null, now = new Date()): string {
+  const days = [...new Set(visits.map((v) => new Date(new Date(v.start).toDateString()).getTime()))].sort((a, b) => a - b);
+  if (!days.length) return `${label ? `${label}에는 ` : ""}${country}에 다녀온 기록이 없어요.`;
+  const trips: [number, number][] = [];
+  for (const d of days) {
+    const last = trips[trips.length - 1];
+    if (last && d - last[1] <= 36 * 3600_000) last[1] = d;
+    else trips.push([d, d]);
+  }
+  const span = ([a, b]: [number, number]) => {
+    if (a === b) return `${spokenDay(a, now)}에`;
+    const end = new Date(b);
+    const sameMonth = new Date(a).getMonth() === end.getMonth() && new Date(a).getFullYear() === end.getFullYear();
+    return `${spokenDay(a, now).replace(/ \S+요일$/, "")}부터 ${sameMonth ? `${end.getDate()}일` : spokenDay(b, now).replace(/ \S+요일$/, "")}까지`;
+  };
+  const latest = trips[trips.length - 1];
+  if (trips.length === 1) return `${topic(country)} ${span(latest)} 다녀왔어요.`;
+  return `${topic(country)} ${trips.length}번 다녀왔어요. 가장 최근은 ${span(latest)}예요.`.replace("까지예요", "까지였어요").replace("에예요", "이었어요");
 }
