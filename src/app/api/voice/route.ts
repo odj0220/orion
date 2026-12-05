@@ -55,6 +55,17 @@ function logWake(transcript: string, music: boolean, woke: boolean) {
   }
 }
 
+/** 호출 후보를 받아적지 못했을 때 (내용 없이 종류만) */
+function logWakeEmpty(blank: boolean, music: boolean) {
+  if (Date.now() > WAKE_DEBUG_UNTIL) return;
+  const at = new Date().toLocaleString("sv-SE", { timeZone: "Asia/Seoul" });
+  try {
+    appendFileSync(WAKE_DEBUG_FILE, `${at}${music ? " [음악]" : ""} 빈 결과 (${blank ? "받아적은 말 없음" : "잡음·자막 문구"})\n`);
+  } catch {
+    // 진단용이라 실패해도 무시
+  }
+}
+
 // 무음/잡음일 때 Whisper가 자주 지어내는 문장들 (유튜브 자막 학습 영향)
 const HALLUCINATIONS = [
   /시청해\s*주셔서\s*감사/,
@@ -93,6 +104,7 @@ export async function POST(request: Request) {
       try {
         const transcript = await transcribe(audio, contentType);
         if (!transcript || HALLUCINATIONS.some((re) => re.test(transcript))) {
+          if (wakeMode) logWakeEmpty(!transcript, musicMode);
           send({ type: "empty" });
           return;
         }
