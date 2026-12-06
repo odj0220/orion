@@ -7,6 +7,7 @@ import {
   type HomeDevice,
   listDevices,
   sendCommand,
+  smartThingsConfigured,
   SmartThingsError,
   value,
 } from "@/lib/smarthome/smartthings";
@@ -160,7 +161,7 @@ export function mightBeHome(text: string): boolean {
 
 /** force: 기능 판별(LLM)이 이미 스마트홈으로 골랐으면 낱말 규칙을 건너뛴다 */
 export async function handleHomeIntent(text: string, force = false): Promise<string | null> {
-  if ((!force && !mightBeHome(text)) || !process.env.SMARTTHINGS_TOKEN) return null;
+  if ((!force && !mightBeHome(text)) || !smartThingsConfigured()) return null;
 
   try {
     const devices = await listDevices();

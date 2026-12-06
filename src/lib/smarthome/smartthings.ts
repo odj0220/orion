@@ -1,8 +1,10 @@
 import "server-only";
 
+import { oauthAccessToken, oauthConfigured } from "./oauth";
+
 /**
- * 삼성 SmartThings API (클라우드 — CLAUDE.md의 유일한 예외).
- * 토큰: SMARTTHINGS_TOKEN (24시간짜리 개인 토큰, 테스트용). 이후 OAuth 자동 갱신으로 바꾼다.
+ * 삼성 SmartThings API (클라우드 — CLAUDE.md의 예외).
+ * 토큰: OAuth(SMARTTHINGS_CLIENT_ID/SECRET + 토큰 파일, 스스로 갱신)가 있으면 그것을, 없으면 SMARTTHINGS_TOKEN(24시간짜리 개인 토큰).
  */
 
 const API = "https://api.smartthings.com/v1";
@@ -31,9 +33,25 @@ function kindOf(label: string, type: string): DeviceKind {
   return "other";
 }
 
-function token(): string {
+/** SmartThings를 쓸 준비가 됐는지 (OAuth 앱 정보 또는 개인 토큰) */
+export function smartThingsConfigured(): boolean {
+  return oauthConfigured() || Boolean(process.env.SMARTTHINGS_TOKEN);
+}
+
+async function token(): Promise<string> {
+  if (oauthConfigured()) {
+    let t: string | null;
+    try {
+      t = await oauthAccessToken();
+    } catch (err) {
+      // 갱신 토큰까지 만료(30일 넘게 못 씀)됐거나 취소됨 → 다시 로그인해야 한다
+      console.error("[home]", err instanceof Error ? err.message : err);
+      throw new SmartThingsError("SmartThings 연결이 만료됐어요. 다시 연결해 주세요.");
+    }
+    if (t) return t;
+  }
   const t = process.env.SMARTTHINGS_TOKEN;
-  if (!t) throw new SmartThingsError("SmartThings 토큰이 설정되지 않았어요.");
+  if (!t) throw new SmartThingsError("SmartThings 연결이 만료됐어요. 다시 연결해 주세요.");
   return t;
 }
 
@@ -42,7 +60,7 @@ export class SmartThingsError extends Error {}
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     ...init,
-    headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/json", ...init?.headers },
+    headers: { Authorization: `Bearer ${await token()}`, "Content-Type": "application/json", ...init?.headers },
     signal: AbortSignal.timeout(10_000),
   });
   if (res.status === 401) throw new SmartThingsError("SmartThings 연결이 만료됐어요. 다시 연결해 주세요.");
@@ -96,7 +114,7 @@ let health: { at: number; ok: boolean } | null = null;
 
 /** 연결 상태 (1시간 캐시). 토큰이 만료됐으면 false. 토큰이 없거나 네트워크 오류면 true(알릴 일 아님) */
 export async function smartThingsHealthy(): Promise<boolean> {
-  if (!process.env.SMARTTHINGS_TOKEN) return true;
+  if (!smartThingsConfigured()) return true;
   if (health && Date.now() - health.at < 60 * 60_000) return health.ok;
   let ok = true;
   try {
