@@ -41,6 +41,8 @@ export interface WhenSpec {
   date?: string | null;
   /** HH:MM 24시간제 */
   time?: string | null;
+  /** 오전/오후가 정해진 시각 (아침 알람, "오전 7시"): 지났으면 오후로 바꾸지 않고 내일로 */
+  keep_hour?: boolean;
 }
 
 /**
@@ -66,7 +68,7 @@ export function resolveDue(when: WhenSpec, now = new Date()): number | null {
   let due = new Date(base.getFullYear(), base.getMonth(), base.getDate(), hour, minute);
 
   if (!dateMatch && due.getTime() <= now.getTime()) {
-    if (hour < 12) due = new Date(due.getTime() + 12 * 3600_000);
+    if (hour < 12 && !when.keep_hour) due = new Date(due.getTime() + 12 * 3600_000);
     if (due.getTime() <= now.getTime()) due = addDays(due, 1);
   }
   return due.getTime();

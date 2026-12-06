@@ -71,3 +71,13 @@ describe("LLM용 달력", () => {
     expect(ymd(now)).toBe("2026-12-05");
   });
 });
+
+describe("resolveDue keep_hour", () => {
+  const morning = new Date(2026, 11, 6, 10, 15);
+  it("오전/오후가 안 정해진 지난 시각은 오후로", () => {
+    expect(new Date(resolveDue({ time: "06:30" }, morning)!)).toEqual(new Date(2026, 11, 6, 18, 30));
+  });
+  it("아침 알람은 내일 아침으로", () => {
+    expect(new Date(resolveDue({ time: "06:30", keep_hour: true }, morning)!)).toEqual(new Date(2026, 11, 7, 6, 30));
+  });
+});

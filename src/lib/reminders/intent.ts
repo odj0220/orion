@@ -24,8 +24,9 @@ create일 때:
 - 아니면 when.date(아래 달력에서 고른 YYYY-MM-DD)와 when.time(24시간제 HH:MM)
 - 날짜 말이 없으면 date는 비워. "오후 3시" → "15:00", "아침 7시" → "07:00", "밤 10시" → "22:00"
 - 오전/오후 말이 없으면 상식적으로 판단해 (예: "3시에 회의" → 15:00, "7시에 깨워줘" → 07:00)
+- 일어나기·깨우기·기상 알람은 오전/오후 말이 없으면 아침이야 (예: "6시 반에 일어나야 돼" → "06:30")
 
-cancel일 때: cancel_target에 취소할 알림의 내용을 짧게 (예: "치과 알림 취소해줘" → "치과"). 전부 취소하라면 cancel_all을 true로.`;
+cancel일 때: [등록된 알림]에서 취소할 알림의 번호를 cancel_ids에 (내용이나 시각으로 찾아. 예: "6시 반 알람 취소해줘" → 6시 30분 알림의 번호). cancel_target에는 취소할 알림의 내용을 짧게 (예: "치과 알림 취소해줘" → "치과"). 전부 취소하라면 cancel_all을 true로.`;
 
 const SCHEMA = {
   type: "object",
@@ -40,6 +41,7 @@ const SCHEMA = {
         time: { type: ["string", "null"] },
       },
     },
+    cancel_ids: { type: "array", items: { type: "integer" } },
     cancel_target: { type: "string" },
     cancel_all: { type: "boolean" },
   },
@@ -50,6 +52,7 @@ interface IntentResult {
   action: "create" | "list" | "cancel" | "none";
   title?: string;
   when?: WhenSpec;
+  cancel_ids?: number[];
   cancel_target?: string;
   cancel_all?: boolean;
 }
@@ -64,7 +67,7 @@ function bigrams(text: string): Set<string> {
 }
 
 function matchReminders(target: string, reminders: Reminder[]): Reminder[] {
-  const want = bigrams(target.replace(/알림|일정|취소/g, ""));
+  const want = bigrams(target.replace(/알림|알람|일정|취소/g, ""));
   if (want.size === 0) return [];
   const scored = reminders.map((r) => {
     const have = bigrams(r.title);
@@ -76,6 +79,30 @@ function matchReminders(target: string, reminders: Reminder[]): Reminder[] {
   return best >= 0.5 ? scored.filter((s) => s.score === best).map((s) => s.r) : [];
 }
 
+/** 일어나기·깨우기 알람인데 오후라는 말이 없으면 아침으로 (모델이 지시를 어기고 "6시 반에 일어나야 돼"를 18:30으로 읽었다) */
+export function morningForWake(text: string, title: string, when: WhenSpec | undefined): WhenSpec | undefined {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(when?.time ?? "");
+  if (!m) return when;
+  // "오전 7시", "아침 6시"처럼 말했으면 이미 지난 시각이어도 오후로 바꾸지 않는다
+  if (/오전|아침|새벽/.test(text)) return { ...when, keep_hour: true };
+  if (!/일어나|기상|깨우|깨워|알람/.test(title + text) || /오후|저녁|밤|낮/.test(text)) return when;
+  const hour = Number(m[1]);
+  const time = hour >= 13 && hour <= 23 ? `${String(hour - 12).padStart(2, "0")}:${m[2]}` : when?.time;
+  return { ...when, time, keep_hour: true };
+}
+
+/** 말에 나온 시각("6시 반", "7시 20분")과 같은 시각의 알림 (오전/오후는 따지지 않는다) */
+export function remindersAtSpokenTime(text: string, reminders: Reminder[]): Reminder[] {
+  const m = /(\d{1,2})\s*시\s*(?:(반)|(\d{1,2})\s*분)?/.exec(text);
+  if (!m) return [];
+  const hour = Number(m[1]) % 12;
+  const minute = m[2] ? 30 : m[3] ? Number(m[3]) : 0;
+  return reminders.filter((r) => {
+    const d = new Date(r.dueAt);
+    return d.getHours() % 12 === hour && d.getMinutes() === minute;
+  });
+}
+
 /**
  * 알림 관련 요청이면 처리하고 사용자에게 할 대답을 반환한다. 아니면 null (평소처럼 LLM이 대답).
  * 대답은 시간이 틀리지 않도록 LLM이 아니라 여기서 문장으로 만든다.
@@ -85,8 +112,9 @@ export function mightBeReminder(text: string): boolean {
   return MAYBE_REMINDER.test(text);
 }
 
-export async function handleReminderIntent(text: string, now = new Date()): Promise<string | null> {
-  if (!mightBeReminder(text)) return null;
+/** force: 기능 판별(LLM)이 이미 알림으로 골랐으면 낱말 규칙을 건너뛴다 */
+export async function handleReminderIntent(text: string, now = new Date(), force = false): Promise<string | null> {
+  if (!force && !mightBeReminder(text)) return null;
 
   const upcoming = listUpcoming(20);
   const upcomingList = upcoming.length
@@ -108,7 +136,7 @@ export async function handleReminderIntent(text: string, now = new Date()): Prom
   switch (intent.action) {
     case "create": {
       const title = intent.title?.trim();
-      const when = { ...intent.when, date: weekdayDate(text, now) ?? intent.when?.date };
+      const when = { ...morningForWake(text, title ?? "", intent.when), date: weekdayDate(text, now) ?? intent.when?.date };
       const due = resolveDue(when, now);
       if (!title || due === null) return "언제, 무엇을 알려드릴지 다시 한번 말씀해 주시겠어요?";
       if (due <= now.getTime()) return "이미 지난 시간이에요. 시간을 다시 말씀해 주세요.";
@@ -123,7 +151,16 @@ export async function handleReminderIntent(text: string, now = new Date()): Prom
       return `알림이 ${upcoming.length}개 있어요. ${items.join(", ")}.${more}`;
     }
     case "cancel": {
-      const targets = intent.cancel_all ? upcoming : matchReminders(intent.cancel_target ?? "", upcoming);
+      // 모델이 목록에서 고른 번호를 우선 (시각으로 말한 "6시 반 알람"은 내용 글자로는 못 찾는다), 없으면 내용 글자로
+      const byId = upcoming.filter((r) => intent.cancel_ids?.includes(r.id));
+      const atTime = remindersAtSpokenTime(text, upcoming);
+      const targets = intent.cancel_all
+        ? upcoming
+        : atTime.length
+          ? atTime
+          : byId.length
+            ? byId
+            : matchReminders(intent.cancel_target ?? "", upcoming);
       const cancelled = targets.filter((r) => cancelReminder(r.id));
       if (cancelled.length === 0) return "취소할 알림을 찾지 못했어요. 어떤 알림인지 다시 말씀해 주세요.";
       if (intent.cancel_all) return `알림 ${cancelled.length}개를 모두 취소했어요.`;
@@ -136,7 +173,7 @@ export async function handleReminderIntent(text: string, now = new Date()): Prom
 
 /** 내용 없이 맞춘 알람 ("7시에 알람 맞춰줘", "깨워줘") */
 function isPlainAlarm(title: string): boolean {
-  return /^(?:알람|기상|깨우기)$/.test(title.replace(/\s/g, ""));
+  return /^(?:알람|기상|깨우기|기상알람|아침알람)$/.test(title.replace(/\s/g, ""));
 }
 
 /** 시간이 된 알림을 폰이 말할 문장 */

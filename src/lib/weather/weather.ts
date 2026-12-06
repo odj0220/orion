@@ -128,8 +128,14 @@ function weekSummary(f: Forecast, text: string, where: string): string {
   return `${label} ${where}기온은 최저 ${deg(min)}, 최고 ${deg(max)}이고, ${wet}${partial}`;
 }
 
-export async function handleWeatherIntent(text: string): Promise<string | null> {
-  if (!WEATHER.test(text) || LOOKS_LIKE_REMINDER.test(text)) return null;
+/** 낱말 규칙: 날씨를 묻는 말인지 */
+export function isWeatherQuestion(text: string): boolean {
+  return WEATHER.test(text) && !LOOKS_LIKE_REMINDER.test(text);
+}
+
+/** force: 기능 판별(LLM)이 이미 날씨로 골랐으면 낱말 규칙을 건너뛴다 */
+export async function handleWeatherIntent(text: string, force = false): Promise<string | null> {
+  if (!force && !isWeatherQuestion(text)) return null;
   // 지역을 말하지 않으면 무조건 집 기준 (소유자 요청)
   const other = placeIn(text);
   if (!other) {

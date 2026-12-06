@@ -153,8 +153,14 @@ async function act(d: HomeDevice, intent: HomeIntent): Promise<string> {
  * 스마트홈 요청이면 처리하고 대답 문장을 반환한다. 아니면 null.
  * LLM은 무엇을/어디를만 뽑고, 기기 선택·명령·대답 문장은 코드가 만든다.
  */
-export async function handleHomeIntent(text: string): Promise<string | null> {
-  if (!MAYBE_HOME.test(text) || !process.env.SMARTTHINGS_TOKEN) return null;
+/** 낱말 규칙: 스마트홈 기기 이야기일 수 있는지 */
+export function mightBeHome(text: string): boolean {
+  return MAYBE_HOME.test(text);
+}
+
+/** force: 기능 판별(LLM)이 이미 스마트홈으로 골랐으면 낱말 규칙을 건너뛴다 */
+export async function handleHomeIntent(text: string, force = false): Promise<string | null> {
+  if ((!force && !mightBeHome(text)) || !process.env.SMARTTHINGS_TOKEN) return null;
 
   try {
     const devices = await listDevices();

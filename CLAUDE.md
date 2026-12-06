@@ -42,6 +42,7 @@
 - `src/lib/memory/` — 대화 기록·장기 기억 로직
 - `src/lib/reminders/` — 알림: 의도 판별(LLM은 JSON만, 날짜·요일 계산과 대답 문장은 코드), 저장, 시간 계산. 폰이 20초마다 `/api/reminders/due`를 확인해 말하고 `/ack`
 - `src/types/` — 공용 타입
+- `src/lib/intent/router.ts` — 기능 고르기: 로컬 모델이 JSON으로 기능 하나(music·clock·home·weather·timeline·reminder·chat)를 고르고, 해당 기능을 force로 부른다 (기능별 정규식 거르기를 건너뜀). 모델 실패나 `INTENT_ROUTER=rules`면 예전 낱말 규칙. 비교: `scripts/compare-intent-router.ts`
 - `src/lib/stt/`, `src/lib/voice/` — Whisper 호출, 문장 분리/정리, 호출어 판별
 - `scripts/` — 자동 시작 설치, whisper/TTS 서버
 - `phone/` — 폰(Termux) 음성 단말 스크립트

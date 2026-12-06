@@ -128,8 +128,9 @@ export async function handleTimelineIntent(
   text: string,
   now = new Date(),
   parser: TimelineParser = process.env.TIMELINE_PARSER === "rules" ? "rules" : "model",
+  force = false,
 ): Promise<string | null> {
-  if (!isTimelineQuestion(text)) return null;
+  if (!force && !isTimelineQuestion(text)) return null;
   if (countVisits() === 0) return "아직 위치 기록이 없어요. 기록이 쌓이면 어디 다녀왔는지 알려드릴게요.";
 
   const plan = parser === "model" ? await planByModel(text, now) : planByRules(text, now);

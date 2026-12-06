@@ -27,11 +27,16 @@ function ieyo(word: string): string {
   return code >= 0 && code <= 11171 && code % 28 ? "이에요" : "예요";
 }
 
-export function handleClockIntent(text: string, now = new Date()): string | null {
-  if (NOT_CLOCK.test(text)) return null;
-  const askTime = TIME_Q.test(text);
+/** 낱말 규칙: 시각·날짜를 묻는 말인지 */
+export function isClockQuestion(text: string): boolean {
+  return !NOT_CLOCK.test(text) && (TIME_Q.test(text) || DATE_Q.test(text));
+}
+
+/** force: 기능 판별(LLM)이 이미 시각 질문으로 골랐으면 낱말 규칙을 건너뛴다 (날짜를 묻는 말이 아니면 시각으로 답한다) */
+export function handleClockIntent(text: string, now = new Date(), force = false): string | null {
+  if (!force && !isClockQuestion(text)) return null;
   const askDate = DATE_Q.test(text);
-  if (!askTime && !askDate) return null;
+  const askTime = TIME_Q.test(text) || (force && !askDate);
 
   const target = /내일/.test(text) ? new Date(now.getTime() + 86_400_000) : /모레/.test(text) ? new Date(now.getTime() + 2 * 86_400_000) : now;
   const day = target === now ? "오늘은" : /내일/.test(text) ? "내일은" : "모레는";

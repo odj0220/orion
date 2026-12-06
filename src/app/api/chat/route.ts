@@ -9,12 +9,8 @@ import {
   getRecentMessages,
 } from "@/lib/memory/conversations";
 import { updateMemoriesFrom, withMemories } from "@/lib/memory/long-term";
-import { detectMusicCommand, youtubeMusicUrl } from "@/lib/music/command";
-import { handleReminderIntent } from "@/lib/reminders/intent";
-import { handleHomeIntent } from "@/lib/smarthome/intent";
-import { handleTimelineIntent } from "@/lib/timeline/intent";
-import { handleWeatherIntent } from "@/lib/weather/weather";
-import { handleClockIntent } from "@/lib/clock/time";
+import { handleIntent } from "@/lib/intent/router";
+import { youtubeMusicUrl } from "@/lib/music/command";
 import type { ChatMessage } from "@/types/chat";
 
 /**
@@ -40,22 +36,20 @@ export async function POST(request: Request) {
     "X-Conversation-Id": String(conversationId),
   };
 
-  // 웹에서 음악 요청: 유튜브 뮤직 링크로 대답 (브라우저에서 눌러 재생)
-  const music = detectMusicCommand(message);
-  if (music?.action === "play") {
-    const reply = `${music.reply}\n${youtubeMusicUrl(music.query ?? "")}`;
+  // 어느 기능 몫인지 고른다 (음악·시각·스마트홈·날씨·위치 기록·알림, 아니면 대화)
+  const handled = await handleIntent(message).catch((err) => {
+    console.error("[intent]", err);
+    return null;
+  });
+  // 웹에서 음악 요청: 유튜브 뮤직 링크로 대답 (브라우저에서 눌러 재생). 멈춤·다음 곡 등은 폰에서만 되므로 대화로 넘긴다
+  if (handled?.type === "music" && handled.command.action === "play") {
+    const reply = `${handled.command.reply}\n${youtubeMusicUrl(handled.command.query ?? "")}`;
     addMessage(conversationId, "assistant", reply);
     return new Response(reply, { headers });
   }
-
-  // 알림 등록/조회/취소면 처리하고 정해진 문장으로 바로 대답한다
-  const reminderReply = await (async () => handleClockIntent(message) ?? (await handleHomeIntent(message)) ?? (await handleWeatherIntent(message)) ?? (await handleTimelineIntent(message)) ?? handleReminderIntent(message))().catch((err) => {
-    console.error("[reminder]", err);
-    return null;
-  });
-  if (reminderReply) {
-    addMessage(conversationId, "assistant", reminderReply);
-    return new Response(reminderReply, { headers });
+  if (handled?.type === "reply") {
+    addMessage(conversationId, "assistant", handled.text);
+    return new Response(handled.text, { headers });
   }
 
   const history: ChatMessage[] = [

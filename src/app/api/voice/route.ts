@@ -14,12 +14,7 @@ import {
   getRecentMessages,
 } from "@/lib/memory/conversations";
 import { updateMemoriesFrom, withMemories } from "@/lib/memory/long-term";
-import { detectMusicCommand } from "@/lib/music/command";
-import { handleReminderIntent } from "@/lib/reminders/intent";
-import { handleHomeIntent } from "@/lib/smarthome/intent";
-import { handleTimelineIntent } from "@/lib/timeline/intent";
-import { handleWeatherIntent } from "@/lib/weather/weather";
-import { handleClockIntent } from "@/lib/clock/time";
+import { handleIntent } from "@/lib/intent/router";
 import { transcribeDetailed, type Transcript } from "@/lib/stt/whisper";
 import { createSentenceSplitter } from "@/lib/voice/sentences";
 import { isIntendedRequest } from "@/lib/voice/intended";
@@ -133,9 +128,14 @@ export async function POST(request: Request) {
         addMessage(conversationId, "user", transcript);
         const splitter = createSentenceSplitter();
 
+        // 어느 기능 몫인지 고른다 (음악·시각·스마트홈·날씨·위치 기록·알림, 아니면 대화)
+        const handled = await handleIntent(transcript).catch((err) => {
+          console.error("[intent]", err);
+          return null;
+        });
         // 음악 명령이면 짧게 대답하고 폰에 실행을 맡긴다
-        const music = detectMusicCommand(transcript);
-        if (music) {
+        if (handled?.type === "music") {
+          const music = handled.command;
           console.log("[music]", JSON.stringify(music));
           addMessage(conversationId, "assistant", music.reply);
           send({ type: "sentence", text: music.reply });
@@ -143,15 +143,10 @@ export async function POST(request: Request) {
           send({ type: "done" });
           return;
         }
-
-        // 스마트홈(보일러·에어컨·커튼 등) 또는 알림이면 처리하고 정해진 문장으로 바로 대답한다
-        const reminderReply = await (async () => handleClockIntent(transcript) ?? (await handleHomeIntent(transcript)) ?? (await handleWeatherIntent(transcript)) ?? (await handleTimelineIntent(transcript)) ?? handleReminderIntent(transcript))().catch((err) => {
-          console.error("[reminder]", err);
-          return null;
-        });
-        if (reminderReply) {
-          addMessage(conversationId, "assistant", reminderReply);
-          [...splitter.push(reminderReply), ...splitter.flush()].forEach((s) => send({ type: "sentence", text: s }));
+        // 다른 기능이면 정해진 문장으로 바로 대답한다
+        if (handled?.type === "reply") {
+          addMessage(conversationId, "assistant", handled.text);
+          [...splitter.push(handled.text), ...splitter.flush()].forEach((s) => send({ type: "sentence", text: s }));
           send({ type: "done" });
           return;
         }
