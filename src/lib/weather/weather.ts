@@ -1,9 +1,14 @@
 import "server-only";
 
+import { chatJson } from "@/lib/llm/ollama";
+import { weekdayDate } from "@/lib/reminders/time";
+
 /**
  * 날씨 — Open-Meteo (무료, API 키 없음, 클라우드 예외: 위치 좌표만 보낸다).
- * 위치: WEATHER_LAT, WEATHER_LON, WEATHER_PLACE (.env.local)
- * 대답 문장은 코드가 만든다 (LLM이 숫자를 지어내지 않게).
+ * 위치: WEATHER_LAT, WEATHER_LON, WEATHER_PLACE (.env.local). 지역을 말하지 않으면 무조건 집 기준.
+ * 질문 해석: 로컬 모델이 JSON(지역·날짜·묻는 것)으로 (WEATHER_PARSER=rules거나 모델이 실패하면 예전 낱말 규칙).
+ * 대답 문장과 날짜 계산은 코드가 만든다 (LLM이 숫자를 지어내지 않게).
+ * 표에 없는 국내 지역은 카카오 주소 검색(지역 이름만 전송)으로 좌표를 찾는다.
  */
 
 /** 날씨/기온/비/미세먼지를 묻는 말 */
@@ -89,8 +94,23 @@ async function getJson<T>(url: string): Promise<T> {
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
+type Week = "weekend" | "this_week" | "next_week" | "week";
+/** unclear: 특정한 날을 말한 것 같은데 코드가 날짜를 못 찾음 ("크리스마스 날씨") — 엉뚱한 날로 답하지 않고 되묻는다 */
+type Span = { kind: "day"; offset: number } | { kind: "week"; which: Week } | { kind: "unclear" };
+type Ask = "overview" | "rain" | "dust";
+
+/** 질문 해석 결과: place는 말한 지역 이름 (없으면 null = 집) */
+export interface WeatherPlan {
+  place: string | null;
+  span: Span;
+  ask: Ask;
+}
+
+/** Open-Meteo가 주는 최대 예보 일수 */
+const MAX_FORECAST_DAYS = 16;
+
 /** "다음 주 날씨", "주말 날씨" — 기온 범위와 비/눈 오는 날만 짧게 */
-function weekSummary(f: Forecast, text: string, where: string): string {
+function weekSummary(f: Forecast, which: Week, where: string): string {
   const days = f.daily.time.map((iso, i) => {
     const [y, m, d] = iso.split("-").map(Number);
     const date = new Date(y, m - 1, d);
@@ -106,14 +126,15 @@ function weekSummary(f: Forecast, text: string, where: string): string {
   const mondayOffset = (today.getDay() + 6) % 7;
   let picked = days;
   let label = "앞으로 일주일";
-  if (/주말/.test(text)) {
-    picked = days.filter((d) => d.date.getDay() === 6 || d.date.getDay() === 0).slice(0, 2);
+  if (which === "weekend") {
+    // 이번 주(월요일 시작)에 남은 토·일 — 일요일에 물으면 오늘만 (다음 주 토요일이 섞이지 않게)
+    picked = days.slice(0, 7 - mondayOffset).filter((d) => d.date.getDay() === 6 || d.date.getDay() === 0);
     label = "이번 주말";
-  } else if (/다음\s*주/.test(text)) {
+  } else if (which === "next_week") {
     const start = 7 - mondayOffset; // 다음 주 월요일까지 며칠
     picked = days.slice(start, start + 7);
     label = "다음 주";
-  } else if (/이번\s*주/.test(text)) {
+  } else if (which === "this_week") {
     picked = days.slice(0, 7 - mondayOffset);
     label = "이번 주";
   } else {
@@ -123,7 +144,7 @@ function weekSummary(f: Forecast, text: string, where: string): string {
   const min = Math.min(...picked.map((d) => d.min));
   const max = Math.max(...picked.map((d) => d.max));
   const wetDays = picked.filter((d) => d.pop >= 50).map((d) => `${WEEKDAYS[d.date.getDay()]}요일`);
-  const partial = /다음\s*주/.test(text) && picked.length < 7 ? ` 예보는 ${WEEKDAYS[picked[picked.length - 1].date.getDay()]}요일까지만 나와 있어요.` : "";
+  const partial = which === "next_week" && picked.length < 7 ? ` 예보는 ${WEEKDAYS[picked[picked.length - 1].date.getDay()]}요일까지만 나와 있어요.` : "";
   const wet = wetDays.length ? `비나 눈 소식은 ${wetDays.join(", ")}에 있어요.` : "비나 눈 소식은 없어요.";
   return `${label} ${where}기온은 최저 ${deg(min)}, 최고 ${deg(max)}이고, ${wet}${partial}`;
 }
@@ -133,44 +154,204 @@ export function isWeatherQuestion(text: string): boolean {
   return WEATHER.test(text) && !LOOKS_LIKE_REMINDER.test(text);
 }
 
+/** 예전 방식: 낱말 규칙으로 해석 (오늘/내일/모레, 주말/이번 주/다음 주, 표의 도시) */
+export function planByRules(text: string, now = new Date()): WeatherPlan {
+  // Whisper가 "내일"을 "매일"로 받아적는 일이 많다
+  const t = text.replace(/매일/g, "내일");
+  const place = placeIn(t)?.name ?? unknownPlace(t);
+  let span: Span;
+  const exact = exactDay(t, now);
+  if (exact !== null) span = { kind: "day", offset: exact };
+  else if (/주말/.test(t)) span = { kind: "week", which: "weekend" };
+  else if (/다음\s*주/.test(t)) span = { kind: "week", which: "next_week" };
+  else if (/이번\s*주/.test(t)) span = { kind: "week", which: "this_week" };
+  else if (/일주일|주간/.test(t)) span = { kind: "week", which: "week" };
+  else span = { kind: "day", offset: /모레/.test(t) ? 2 : /내일/.test(t) ? 1 : 0 };
+  const ask: Ask = /미세\s*먼지|초미세/.test(t)
+    ? "dust"
+    : /우산|비\s*(?:와|올|오|소식)|눈\s*(?:와|올|오|소식)/.test(t) && !/날씨/.test(t)
+      ? "rain"
+      : "overview";
+  return { place, span, ask };
+}
+
+const PROMPT = `너는 날씨 질문을 해석해. 사용자의 말을 보고 JSON으로만 답해.
+
+place: 사용자가 말한 지역 이름 (예: "부산", "강릉", "양평군", "제주도"). 지역을 말하지 않았거나 집·우리 동네·여기면 빈 문자열.
+when:
+- "today" / "tomorrow" / "day_after"(모레)
+- "date": 요일이나 날짜를 짚은 특정 날 ("화요일", "다음 주 수요일", "12월 10일", "글피") — 정확한 날짜는 따로 계산하니 when만 "date"로
+- "weekend"(이번 주말) / "this_week"(이번 주 전체) / "next_week"(다음 주 전체) / "week"(앞으로 일주일)
+날짜를 말하지 않으면 "today".
+ask: "rain"(비·눈·우산만 물을 때) / "dust"(미세먼지만 물을 때) / "overview"(그 외: 날씨·기온·추위·옷차림 등)
+`;
+
+const SCHEMA = {
+  type: "object",
+  properties: {
+    place: { type: "string" },
+    when: { type: "string", enum: ["today", "tomorrow", "day_after", "date", "weekend", "this_week", "next_week", "week"] },
+    ask: { type: "string", enum: ["overview", "rain", "dust"] },
+  },
+  required: ["place", "when", "ask"],
+};
+
+/** 오늘부터 며칠 뒤인지 */
+function daysFrom(now: Date, y: number, m: number, d: number): number {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((new Date(y, m - 1, d).getTime() - today.getTime()) / 86_400_000);
+}
+
+/**
+ * 말에 정확한 날이 있으면 코드가 정한다 (작은 모델이 요일 계산을 자주 틀린다: "화요일" → 일주일, "글피" → 다음 주).
+ * "화요일", "다음 주 수요일", "12월 10일", "10일", "글피". 없으면 null.
+ */
+export function exactDay(text: string, now = new Date()): number | null {
+  if (/글피/.test(text)) return 3;
+  if (/내일\s*모레|모레/.test(text)) return 2;
+  const wd = weekdayDate(text, now);
+  if (wd) {
+    const [y, m, d] = wd.split("-").map(Number);
+    return daysFrom(now, y, m, d);
+  }
+  const md = /(?:(\d{1,2})\s*월\s*)?(\d{1,2})\s*일(?!\s*(?:뒤|후|동안|간))/.exec(text);
+  if (md && !/며칠|몇\s*일/.test(text)) {
+    const day = Number(md[2]);
+    const y = now.getFullYear();
+    if (md[1]) {
+      const off = daysFrom(now, y, Number(md[1]), day);
+      return off >= 0 ? off : daysFrom(now, y + 1, Number(md[1]), day); // 12월에 "1월 3일"
+    }
+    const off = daysFrom(now, y, now.getMonth() + 1, day);
+    return off >= 0 ? off : daysFrom(now, y, now.getMonth() + 2, day); // 이번 달에 지난 날이면 다음 달
+  }
+  return null;
+}
+
+/** 로컬 모델이 지역·대략의 때·묻는 것을 JSON으로. 정확한 날짜는 코드가 정한다 */
+export async function planByModel(raw: string, now = new Date()): Promise<WeatherPlan> {
+  // Whisper가 "내일"을 "매일"로 받아적는 일이 많다
+  const text = raw.replace(/매일/g, "내일");
+  const r = await chatJson<{ place?: string; when?: string; date?: string; ask?: string }>(
+    [
+      { role: "system", content: PROMPT },
+      { role: "user", content: text },
+    ],
+    SCHEMA,
+  );
+  const place = (r.place ?? "").trim();
+  const ask: Ask = r.ask === "rain" || r.ask === "dust" ? r.ask : "overview";
+  const weeks: Record<string, Week> = { weekend: "weekend", this_week: "this_week", next_week: "next_week", week: "week" };
+  let span: Span;
+  const exact = exactDay(text, now);
+  if (exact !== null) span = { kind: "day", offset: exact };
+  else if (r.when && weeks[r.when]) span = { kind: "week", which: weeks[r.when] };
+  else if (r.when === "tomorrow") span = { kind: "day", offset: 1 };
+  else if (r.when === "day_after") span = { kind: "day", offset: 2 };
+  else if (r.when === "date") span = { kind: "unclear" };
+  else span = { kind: "day", offset: 0 };
+  return { place: place && !isHome(place) ? place : null, span, ask };
+}
+
+/** 모델이 "집", "우리 동네", 집 동네 이름을 지역으로 낸 경우 */
+function isHome(place: string): boolean {
+  const p = place.replace(/\s+/g, "");
+  const home = (process.env.WEATHER_PLACE ?? "").replace(/\s+/g, "");
+  return /^(?:집|우리집|우리동네|동네|여기|이곳)$/.test(p) || (home !== "" && (p === home || home.endsWith(p) || p.endsWith(home)));
+}
+
+/** 표에 없는 국내 지역: 카카오 주소 검색 (지역 이름만 보낸다). 키가 없거나 못 찾으면 null */
+async function kakaoPlace(name: string): Promise<{ name: string; lat: number; lon: number } | null> {
+  const key = process.env.KAKAO_REST_API_KEY?.trim();
+  if (!key) return null;
+  try {
+    const res = await fetch(`https://dapi.kakao.com/v2/local/search/address.json?query=${encodeURIComponent(name)}&size=1`, {
+      headers: { Authorization: `KakaoAK ${key}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const doc = ((await res.json()) as { documents?: { x: string; y: string }[] }).documents?.[0];
+    return doc ? { name, lat: Number(doc.y), lon: Number(doc.x) } : null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolvePlace(name: string): Promise<{ name: string; lat: number; lon: number } | null> {
+  return placeIn(name) ?? (await kakaoPlace(name));
+}
+
+function dayLabel(offset: number, now: Date): string {
+  if (offset <= 2) return ["오늘", "내일", "모레"][offset];
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+  return `${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEKDAYS[d.getDay()]}요일`;
+}
+
+/** 질문 해석 방식: "model"(로컬 모델, 기본) 또는 "rules"(낱말 규칙) */
+export type WeatherParser = "model" | "rules";
+
 /** force: 기능 판별(LLM)이 이미 날씨로 골랐으면 낱말 규칙을 건너뛴다 */
-export async function handleWeatherIntent(text: string, force = false): Promise<string | null> {
+export async function handleWeatherIntent(
+  text: string,
+  force = false,
+  parser: WeatherParser = process.env.WEATHER_PARSER === "rules" ? "rules" : "model",
+  now = new Date(),
+): Promise<string | null> {
   if (!force && !isWeatherQuestion(text)) return null;
+
+  const plan =
+    parser === "model"
+      ? await planByModel(text, now).catch((err) => {
+          console.error("[weather] 모델 해석 실패, 낱말 규칙으로:", err instanceof Error ? err.message : err);
+          return planByRules(text, now);
+        })
+      : planByRules(text, now);
+  console.log("[weather]", JSON.stringify({ ...plan, place: plan.place ? "(지역)" : null }));
+
   // 지역을 말하지 않으면 무조건 집 기준 (소유자 요청)
-  const other = placeIn(text);
-  if (!other) {
-    const unknown = unknownPlace(text);
-    if (unknown) return `${unknown} 지역은 아직 날씨를 찾을 수 없어요. 주요 도시나 집 날씨는 알려드릴 수 있어요.`;
+  let other: { name: string; lat: number; lon: number } | null = null;
+  if (plan.place) {
+    other = await resolvePlace(plan.place);
+    if (!other) return `${plan.place} 지역은 아직 날씨를 찾을 수 없어요. 주요 도시나 집 날씨는 알려드릴 수 있어요.`;
   }
   const lat = other?.lat ?? process.env.WEATHER_LAT;
   const lon = other?.lon ?? process.env.WEATHER_LON;
   if (!lat || !lon) return "아직 어느 동네 날씨를 볼지 설정되지 않았어요.";
   const place = other?.name ?? (process.env.WEATHER_PLACE || "");
+  const where = place ? `${place} ` : "";
+
+  if (plan.span.kind === "unclear") return "어느 날 날씨인지 요일이나 날짜로 다시 말씀해 주세요.";
+  if (plan.span.kind === "day" && plan.span.offset >= MAX_FORECAST_DAYS) {
+    return `날씨 예보는 ${MAX_FORECAST_DAYS - 1}일 뒤까지만 나와요.`;
+  }
 
   try {
     const base = `latitude=${lat}&longitude=${lon}&timezone=Asia%2FSeoul`;
+    const daily = "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max";
+    if (plan.span.kind === "week") {
+      return weekSummary(await getJson<Forecast>(`https://api.open-meteo.com/v1/forecast?${base}&forecast_days=10${daily}`), plan.span.which, where);
+    }
+    const day = plan.span.offset;
     const [f, air] = await Promise.all([
       getJson<Forecast>(
-        `https://api.open-meteo.com/v1/forecast?${base}&forecast_days=3` +
+        `https://api.open-meteo.com/v1/forecast?${base}&forecast_days=${Math.max(3, day + 1)}` +
           "&current=temperature_2m,apparent_temperature,weather_code" +
-          "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+          daily,
       ),
       getJson<{ current: { pm10: number; pm2_5: number } }>(
         `https://air-quality-api.open-meteo.com/v1/air-quality?${base}&current=pm10,pm2_5`,
       ).catch(() => null),
     ]);
 
-    // Whisper가 "내일"을 "매일"로 받아적는 일이 많다
-    const t = text.replace(/매일/g, "내일");
-    const where0 = place ? `${place} ` : "";
-    if (/다음\s*주|이번\s*주|일주일|주간|주말/.test(t)) {
-      return weekSummary(await getJson<Forecast>(
-        `https://api.open-meteo.com/v1/forecast?${base}&forecast_days=10` +
-          "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
-      ), t, where0);
+    // 미세먼지는 지금 값만 있다
+    if (plan.ask === "dust") {
+      if (!air) return "지금은 미세먼지 정보를 가져오지 못했어요.";
+      const { pm10, pm2_5 } = air.current;
+      return `지금 미세먼지는 ${dustGrade(pm10, pm2_5)}이에요. 미세먼지 ${Math.round(pm10)}, 초미세먼지 ${Math.round(pm2_5)}이에요.`;
     }
-    const day = /모레/.test(t) ? 2 : /내일/.test(t) ? 1 : 0;
-    const dayName = ["오늘", "내일", "모레"][day];
+
+    if (day >= f.daily.time.length) return `날씨 예보는 ${f.daily.time.length - 1}일 뒤까지만 나와요.`;
+    const dayName = dayLabel(day, now);
     const code = f.daily.weather_code[day];
     const max = f.daily.temperature_2m_max[day];
     const min = f.daily.temperature_2m_min[day];
@@ -183,18 +364,9 @@ export async function handleWeatherIntent(text: string, force = false): Promise<
           ? `${wet} 올 확률은 ${pop}퍼센트예요`
           : `${wet} 소식은 없어요`;
 
-    // 미세먼지만 물으면 미세먼지만
-    if (/미세\s*먼지|초미세/.test(text)) {
-      if (!air) return "지금은 미세먼지 정보를 가져오지 못했어요.";
-      const { pm10, pm2_5 } = air.current;
-      return `지금 미세먼지는 ${dustGrade(pm10, pm2_5)}이에요. 미세먼지 ${Math.round(pm10)}, 초미세먼지 ${Math.round(pm2_5)}이에요.`;
-    }
     // 우산/비/눈만 물으면 그것만
-    if (/우산|비\s*(?:와|올|오|소식)|눈\s*(?:와|올|오|소식)/.test(text) && !/날씨/.test(text)) {
-      return `${dayName}은 ${rain}.`;
-    }
+    if (plan.ask === "rain") return other ? `${dayName} ${other.name}에는 ${rain}.` : `${dayName}은 ${rain}.`;
 
-    const where = place ? `${place} ` : "";
     const dust = air ? dustGrade(air.current.pm10, air.current.pm2_5) : null;
     if (day === 0) {
       const c = f.current;
